@@ -6,6 +6,37 @@ Makes Claude Code cozy: pixel-art backgrounds that match your real weather, a li
 
 > Cozy Claude is an unofficial, fan-made mod. It isn't made by or affiliated with Anthropic.
 
+## Install (1 minute, no GitHub account needed)
+
+1. **[Click here to download Cozy Claude](https://github.com/barleybeans/cozy-claude/releases/latest/download/cozy-claude.plugin)**. If your browser asks, click **Keep**.
+2. Open the Claude desktop app. Click **Plugins** on the left side, then **Add**, then **Upload plugin**.
+3. Pick **cozy-claude.plugin** from your **Downloads** folder. Don't unzip or rename it.
+
+<details>
+<summary>Other ways to install (for Claude Code in a terminal)</summary>
+
+At the Claude prompt, type this, then press `y` and Enter when it asks:
+
+```
+/plugin install cozy-claude --marketplace barleybeans/cozy-claude
+```
+
+Or from a shell:
+
+```bash
+claude plugin install cozy-claude --marketplace barleybeans/cozy-claude
+```
+
+Installed this way, it updates itself when a new version comes out.
+</details>
+
+That's it. Look for the **Today · To-do · Prompts · Notes · Commands · Mods** bar above your message box. Don't see it? Start a new chat.
+
+**What happens the first time**
+- Your weather is looked up for your area, so the scene matches outside within a minute.
+- **On a Mac**, it asks whether Claude can see your calendar. **Allow** fills the Today tab; **Don't Allow** is fine too, and you can paste a calendar link instead.
+- Sounds stay off until you allow them once ([how](#how-to)).
+
 ## Where it works
 
 | | Mac | Windows | iPhone / iPad |
@@ -15,29 +46,6 @@ Makes Claude Code cozy: pixel-art backgrounds that match your real weather, a li
 | Install the mod | ✅ | ✅ | ❌ Mods install on a computer, not on a phone or tablet |
 
 You need the Claude desktop app (or Claude Code) signed in to your own Claude account. Nothing else to install.
-
-## Install
-
-**In the Claude desktop app:** click **+** next to the message box, then **Plugins**, then **Add marketplace**, type `barleybeans/cozy-claude`, and click **Add plugin**.
-
-**In a terminal:** type this at the Claude prompt, then press `y` and Enter when it asks.
-
-```
-/plugin install cozy-claude --marketplace barleybeans/cozy-claude
-```
-
-**From a shell** (outside Claude), the same thing:
-
-```bash
-claude plugin install cozy-claude --marketplace barleybeans/cozy-claude
-```
-
-That's it. Look for the **Today · To-do · Prompts · Notes · Commands · Mods** bar above your message box. Don't see it? Start a new chat.
-
-**What happens the first time**
-- Your weather is looked up for your area, so the scene matches outside within a minute.
-- **On a Mac**, it asks whether Claude can see your calendar. **Allow** fills the Today tab; **Don't Allow** is fine too, and you can paste a calendar link instead.
-- Sounds stay off until you allow them once ([how](#how-to)).
 
 ## What you get
 
@@ -129,7 +137,7 @@ Or paste a picture into the message box, type `background`, and press Enter.
 
 Changed your mind? Removing Cozy Claude takes a few seconds, and the normal Claude look comes right back.
 
-**In the Claude desktop app:** click **+** next to the message box, then **Plugins**, find **cozy-claude**, and remove it.
+**In the Claude desktop app:** click **Plugins** on the left side, find **cozy-claude**, and remove it.
 
 **In a terminal:** type this at the Claude prompt:
 
