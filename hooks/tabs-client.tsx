@@ -14,8 +14,10 @@ export const STRIP_ROWS = 2.1
 const LIFT = 0.15
 // A solid fill like the message box's (the app's dark one), so chat words
 // scrolling up behind the strip never show through it.
-// The app's own theme color, light or dark with the app's mode (as the bar in register.tsx).
-const FILL = 'promptBorder'
+// Always dark, with light words of its own, as the bar in register.tsx.
+const FILL = '#1f1f1f'
+const INK = '#ececec'
+const DIM = '#9a9a9a'
 const PIXEL = CRITTER_PIXEL
 const FACE_ROWS = (BUDDY_GRID.tall * PIXEL) / CELL_PX.tall
 export const FACE_COLUMNS = Math.ceil((BUDDY_GRID.wide * PIXEL) / CELL_PX.wide)
@@ -83,13 +85,13 @@ const Strip: ClientModule<Props, number> = (props, surface) => {
       >
         {tabs.map((one, i) => (
           <Box key={one.id} marginLeft={i === 0 ? 0 : GAP}>
-            <Text dimColor>{one.label}</Text>
+            <Text color={DIM}>{one.label}</Text>
           </Box>
         ))}
         <Box flexGrow={1} />
         {next !== undefined && (
           <Box marginRight={2}>
-            <Text dimColor={!next.isSoon} bold={next.isSoon}>
+            <Text color={next.isSoon ? INK : DIM} bold={next.isSoon}>
               {next.text}
             </Text>
           </Box>
@@ -101,7 +103,7 @@ const Strip: ClientModule<Props, number> = (props, surface) => {
             ))}
           </Box>
         ) : (
-          <Text dimColor>–</Text>
+          <Text color={DIM}>–</Text>
         )}
       </Box>
     </Box>

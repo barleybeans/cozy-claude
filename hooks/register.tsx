@@ -553,10 +553,13 @@ const tab = atom({ plugin: 'cozy-claude', key: 'tab' } as const, 'none')
 // edge: then the closed bar floats there as a strip, with no panel around it.
 const floating = atom({ plugin: 'cozy-claude', key: 'floating' } as const, 0)
 const GAP_CELLS = 1.3
-// The bar's solid fill, open or closed: a color of the app's own theme, so it is
-// light in light mode and dark in dark mode, and its words stay readable in both.
-// (A mod can't ask which mode the app is in; a theme color follows it for us.)
-const BAR_FILL = 'promptBorder'
+// The bar's solid fill, open or closed: always dark, in light mode too. A mod can't
+// ask which mode the app is in, and the app draws no fill for its theme colors, so
+// the bar stays dark and its words get light colors of their own (BAR_INK, BAR_DIM),
+// readable on any computer instead of following the app's dark-in-light-mode text.
+const BAR_FILL = '#1f1f1f'
+const BAR_INK = '#ececec'
+const BAR_DIM = '#9a9a9a'
 // Which page of the Mods tab is showing: each is short, so the bar never has to scroll.
 const page = atom({ plugin: 'cozy-claude', key: 'page' } as const, 'look')
 const PAGES = [['look', 'Look'], ['sound', 'Sound'], ['chat', 'Chat'], ['eyes', 'Eyes'], ['tabs', 'Tabs & extras']] as const
@@ -1819,7 +1822,25 @@ export const register: Register = on => {
       $.clock.after(200, () => closeIfLeft($))
     }
     hadFocus = hasFocus
-    const { Box, Button, Input, Text } = $.ui.resolve(e)
+    const { Box, Button: AppButton, Input, Text: AppText } = $.ui.resolve(e)
+    // Every word in the bar in a light color of its own, on its dark fill.
+    const Text = ({ color, dimColor, children, ...rest }: any) => (
+      <AppText {...rest} color={color ?? (dimColor ? BAR_DIM : BAR_INK)}>
+        {children}
+      </AppText>
+    )
+    // A plain button is words on the bar: the same light colors. Other buttons are
+    // the app's own, with their own colors.
+    const Button = ({ plain, dimColor, children, ...rest }: any) =>
+      plain && [children].flat().every(one => typeof one === 'string' || typeof one === 'number') ? (
+        <AppButton {...rest} plain>
+          <AppText color={dimColor ? BAR_DIM : BAR_INK}>{children}</AppText>
+        </AppButton>
+      ) : (
+        <AppButton {...rest} plain={plain} dimColor={dimColor}>
+          {children}
+        </AppButton>
+      )
     const art = e.surface === 'desktop' ? $.ui.resolve(e) : undefined
     const now = await read($, look)
     const asked = await read($, tab)
