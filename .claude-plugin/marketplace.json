@@ -1,0 +1,14 @@
+{
+  "name": "cozy-claude",
+  "owner": {
+    "name": "barleybeans"
+  },
+  "description": "Cozy Claude, an unofficial fan-made mod for Claude Code",
+  "plugins": [
+    {
+      "name": "cozy-claude",
+      "source": "./",
+      "description": "Cozy pixel-art backgrounds that follow your weather, a little Claude critter, soft sounds, and handy Today, To-do, Prompts, Notes and Commands tabs. No setup needed."
+    }
+  ]
+}

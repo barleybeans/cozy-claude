@@ -1,0 +1,176 @@
+# Cozy Claude ❄️🌧️🌸
+
+**A cozy makeover for Claude Code: pixel-art weather, soft sounds, a little critter, and a handy bar for your day.**
+
+Makes Claude Code cozy: pixel-art backgrounds that match your real weather, a little Claude critter, soft background sounds, and handy Today, To-do, Prompts, Notes and Commands tabs. It works right after you install it. There's nothing to set up.
+
+> Cozy Claude is an unofficial, fan-made mod. It isn't made by or affiliated with Anthropic.
+
+## Where it works
+
+| | Mac | Windows | iPhone / iPad |
+| --- | --- | --- | --- |
+| Claude desktop app (Code tab) | ✅ Everything | ✅ Everything except reading the Calendar app (paste a calendar link instead) | — |
+| Claude Code in a terminal | Tabs bar only | Tabs bar only | — |
+| Install the mod | ✅ | ✅ | ❌ Mods install on a computer, not on a phone or tablet |
+
+You need the Claude desktop app (or Claude Code) signed in to your own Claude account. Nothing else to install.
+
+## Install
+
+**In the Claude desktop app:** click **+** next to the message box, then **Plugins**, then **Add marketplace**, type `barleybeans/cozy-claude`, and click **Add plugin**.
+
+**In a terminal:** type this at the Claude prompt, then press `y` and Enter when it asks.
+
+```
+/plugin install cozy-claude --marketplace barleybeans/cozy-claude
+```
+
+**From a shell** (outside Claude), the same thing:
+
+```bash
+claude plugin install cozy-claude --marketplace barleybeans/cozy-claude
+```
+
+That's it. Look for the **Today · To-do · Prompts · Notes · Commands · Mods** bar above your message box. Don't see it? Start a new chat.
+
+**What happens the first time**
+- Your weather is looked up for your area, so the scene matches outside within a minute.
+- **On a Mac**, it asks whether Claude can see your calendar. **Allow** fills the Today tab; **Don't Allow** is fine too, and you can paste a calendar link instead.
+- Sounds stay off until you allow them once ([how](#how-to)).
+
+## What you get
+
+**Backgrounds**
+- 8 pixel-art scenes: winter, spring, summer, fall, forest, aquarium, stars and rain, each with its own small animations
+- They follow the real weather near you: real rain or snow falls on screen, clouds gray the sky, and night looks like night
+- **Your own picture as a background:** Claude turns any photo into pixel art, then adds sounds and little animations that fit it, like a crackling, flickering campfire or glints on a lake
+
+**Sound**
+- A soft background sound for each scene, like pattering rain, a cold breeze or summer cicadas. Choose Quiet, Medium or Loud ([how to turn it on](#how-to))
+- A little beep when Claude finishes a reply
+
+**The bar above your message box**
+- **Today:** your calendar in the bar. The bar shows what's next, like "Biology in 25 min", and the tab lists today's events and what's due. Works on any computer: paste your calendar's private link (Google, Outlook or iCloud). On a Mac it also reads the Calendar app by itself. Your events and links stay on your computer
+- **To-do** with due dates: type "essay friday" or "quiz tomorrow", and the soonest tasks go to the top
+- **Prompts:** one-click prompts you use a lot, like "Quiz me on this"
+- **Notes:** a scratchpad that's the same in every chat
+- **Commands:** every slash command, like `/compact`. Click one to see what it does. A second page keeps the ones you pinned and the ones you used last
+- **Mods:** change all of it in one place
+
+**The critter**
+- A pixel Claude that waves, blinks and marches while Claude works
+- Click it to tuck the bar away. It then peeks over the corner of your message box, and you click it again to bring the bar back
+
+**Easy on your eyes**
+- **Calmer background:** Soft or Calm dims the picture behind the chat so words are easier to read. Calm also stops its motion
+- **Bigger text:** Larger or Largest text in the chat
+
+**Chat extras**
+- Your messages in a speech bubble with a thin colored outline
+- An **Answer** line that marks where Claude's final answer starts, with a button that reads just that part aloud
+- **Retro mode:** green computer text that types itself out
+
+## How to
+
+**Open the menu:** click **Mods** in the bar above your message box. It has five pages:
+- **Look:** pick a background, turn weather matching on or off, or type your city
+- **Sound:** turn sounds on or off and pick Quiet, Medium or Loud
+- **Chat:** pick a color for your messages' outline and the bar's edge, and turn the Answer line on or off
+- **Eyes:** a calmer background behind the chat, and text size
+- **Tabs & extras:** show or hide tabs, the critter and retro mode
+
+**Hear the background sounds:** sounds don't start by themselves; Claude needs you to allow them once.
+1. Open **Mods → Sound** and make sure it says **On**.
+2. Look for a small **speaker icon** near the top of the chat window, by the chat's name. Click it. A speaker with a line through it means sound is off.
+3. Still quiet? Check your computer's volume, then look at the line under the buttons on **Mods → Sound**. It says what's wrong.
+
+**Add a to-do:** click **To-do**, type a task, and press Enter. Add a day to give it a due date: "essay friday", "quiz tomorrow", "lab 1/15". You can also ask Claude: "add these as to-dos".
+
+**Get help with a to-do:** click **Ask Claude** next to it. Claude gets the task and the rest of today's schedule, and plans it in small steps around your free time.
+
+**See your calendar:** click **Today**.
+- **Any computer (Windows too):** paste your calendar's private link into the box at the bottom of **Today** and press Enter. Where to find it:
+  - **Google Calendar** (on the website): Settings → click your calendar under "Settings for my calendars" → copy **Secret address in iCal format**
+  - **Outlook**: Settings → Calendar → Shared calendars → Publish a calendar → copy the **ICS** link
+  - **iCloud**: in the Calendar app, share the calendar as a **Public Calendar** and copy the link
+- Keep the link private: anyone who has it can see that calendar. Cozy Claude stores it only on your computer and shows just the website's name.
+- **On a Mac**, Today also reads the Calendar app. To leave a calendar out, click **Calendars on this Mac** at the bottom of **Today** and turn it **Off**. The first time, your Mac asks whether Claude can see your calendar: click **Allow**. If you clicked Don't Allow, open System Settings → Privacy & Security → Calendars and turn on Claude.
+
+**Use a saved prompt:** click **Prompts**, then click one. It goes into your message box so you can add to it before sending.
+
+**Find and use a command:** click **Commands**. **All commands** lists every one. Click a name to see what it does, then click **Use it** to put it in your message box, and press Enter to run it.
+
+**Pin a command:** on **Commands → Pinned & recent**, the commands you've used show up under **Recent**. Click **Pin** next to one to keep it at the top. `/cozy`, which opens the Mods menu, starts out pinned. Click **Unpin** to take one off.
+
+**Hide the bar:** click the critter at the right end of the bar. To bring it back, click the critter peeking over the top-right corner of your message box.
+
+**Make a background from your own picture:**
+1. Open **Mods → Look** and click **Choose a picture…**.
+2. Pick a photo in the window that opens.
+3. Wait about half a minute. Your picture appears behind the chat, with its own sounds and animations. It gets a short name like **Snow 1** or **Beach 2** on **Mods → Look**, and a new picture replaces it.
+
+Feels too close? Under the backgrounds, click **Zoom out** or **Zoom out more** to see all of it, with its edge colors filling the space around it.
+
+Or paste a picture into the message box, type `background`, and press Enter.
+
+**Pick a different background:** turn off **Match my weather** on **Mods → Look**, then click any background.
+
+**Something looks wrong?** Start a new chat. If that doesn't fix it, quit Claude and open it again.
+
+## Good to know
+
+- To guess your weather, it looks up your rough area (city level) from your internet connection, using get.geojs.io and open-meteo.com. To turn that off, or to type your city yourself, go to **Mods → Look**.
+- When you make a background from a picture, the picture goes to Claude once so it can choose sounds and animations. That uses a little of your own Claude usage. The pixel art itself is made on your computer.
+- Calendar events are read on your computer and aren't sent anywhere. No accounts, no tracking, nothing for the mod's maker to see.
+- Your to-dos, notes, settings and background picture stay on your own computer.
+
+## Remove it
+
+Changed your mind? Removing Cozy Claude takes a few seconds, and the normal Claude look comes right back.
+
+**In the Claude desktop app:** click **+** next to the message box, then **Plugins**, find **cozy-claude**, and remove it.
+
+**In a terminal:** type this at the Claude prompt:
+
+```
+/plugin uninstall cozy-claude
+```
+
+Or from a shell:
+
+```bash
+claude plugin uninstall cozy-claude
+```
+
+Then start a new chat, or type `/reload-plugins`. The background, bar, critter and sounds are gone.
+
+To also forget where you installed it from: `/plugin marketplace remove cozy-claude`.
+
+**Just want a break instead?** Turn it off without removing it: `/plugin disable cozy-claude`, and later `/plugin enable cozy-claude`. Your to-dos and notes stay put.
+
+**Delete your saved stuff too (optional):** removing the mod keeps your to-dos, notes, saved prompts, calendar links and settings, in case you come back. They are small files whose names start with `cozy-claude` in the `.claude` folder in your home folder. To delete them:
+
+- **Mac:** in the Terminal app, run:
+
+  ```bash
+  rm ~/.claude/cozy-claude*
+  ```
+
+- **Windows:** in PowerShell, run:
+
+  ```powershell
+  Remove-Item "$HOME\.claude\cozy-claude*"
+  ```
+
+Pasted calendar links are in those files too, so delete them if you're passing the computer on to someone else.
+
+## Feedback and problems
+
+Found a bug or have an idea? [Open an issue](https://github.com/barleybeans/cozy-claude/issues). A screenshot and whether you're on Mac or Windows helps a lot.
+
+## License
+
+MIT. See [LICENSE](LICENSE). You're welcome to use, change and share it.
+
+`hooks/make-colors.js` comes from Claude Code's mod kit, which is made to be copied into mods like this one.
