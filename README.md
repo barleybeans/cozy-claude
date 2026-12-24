@@ -8,6 +8,8 @@ Makes Claude Code cozy: pixel-art backgrounds that match your real weather, a li
 
 ## Install (1 minute, no GitHub account needed)
 
+The current version is **1.0**. Please use it: version 1.1 is still being worked on.
+
 1. **[Click here to download Cozy Claude](https://github.com/barleybeans/cozy-claude/releases/latest/download/cozy-claude.plugin)**. If your browser asks, click **Keep**.
 2. Open the Claude desktop app. Click **Plugins** on the left side, then **Add**, then **Upload plugin**.
 3. Pick **cozy-claude.plugin** from your **Downloads** folder. Don't unzip or rename it.
