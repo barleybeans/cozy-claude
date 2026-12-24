@@ -553,8 +553,10 @@ const tab = atom({ plugin: 'cozy-claude', key: 'tab' } as const, 'none')
 // edge: then the closed bar floats there as a strip, with no panel around it.
 const floating = atom({ plugin: 'cozy-claude', key: 'floating' } as const, 0)
 const GAP_CELLS = 1.3
-// The bar's solid fill, the message box's own dark gray, open or closed.
-const BAR_FILL = '#1f1f1f'
+// The bar's solid fill, open or closed: a color of the app's own theme, so it is
+// light in light mode and dark in dark mode, and its words stay readable in both.
+// (A mod can't ask which mode the app is in; a theme color follows it for us.)
+const BAR_FILL = 'promptBorder'
 // Which page of the Mods tab is showing: each is short, so the bar never has to scroll.
 const page = atom({ plugin: 'cozy-claude', key: 'page' } as const, 'look')
 const PAGES = [['look', 'Look'], ['sound', 'Sound'], ['chat', 'Chat'], ['eyes', 'Eyes'], ['tabs', 'Tabs & extras']] as const

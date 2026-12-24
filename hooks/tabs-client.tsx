@@ -14,7 +14,8 @@ export const STRIP_ROWS = 2.1
 const LIFT = 0.15
 // A solid fill like the message box's (the app's dark one), so chat words
 // scrolling up behind the strip never show through it.
-const FILL = '#1f1f1f'
+// The app's own theme color, light or dark with the app's mode (as the bar in register.tsx).
+const FILL = 'promptBorder'
 const PIXEL = CRITTER_PIXEL
 const FACE_ROWS = (BUDDY_GRID.tall * PIXEL) / CELL_PX.tall
 export const FACE_COLUMNS = Math.ceil((BUDDY_GRID.wide * PIXEL) / CELL_PX.wide)
