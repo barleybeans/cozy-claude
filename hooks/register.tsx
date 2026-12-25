@@ -557,9 +557,49 @@ const GAP_CELLS = 1.3
 // ask which mode the app is in, and the app draws no fill for its theme colors, so
 // the bar stays dark and its words get light colors of their own (BAR_INK, BAR_DIM),
 // readable on any computer instead of following the app's dark-in-light-mode text.
-const BAR_FILL = '#1f1f1f'
-const BAR_INK = '#ececec'
-const BAR_DIM = '#9a9a9a'
+// Dark mode: a solid dark bar with light words. Light mode: frosted white with dark words.
+export const BAR_LOOKS = {
+  dark: { fill: '#1f1f1f', ink: '#ececec', dim: '#9a9a9a' },
+  light: { fill: '#ffffffbf', ink: '#1f1f1f', dim: '#6b6b6b' },
+}
+// A mod can't ask the app for its mode, so read what Claude saved ("userThemeMode"),
+// and when that follows the system, ask the system (Mac, then Windows). Unknown: dark.
+const lightMode = atom({ plugin: 'cozy-claude', key: 'lightMode' } as const, false)
+let modeCheckedAt = 0
+
+async function isLight($: EngineInterface): Promise<boolean> {
+  const home = await homeOf($)
+  const appData = (await $.env.get('APPDATA')) ?? `${home}/AppData/Roaming`
+  for (const file of [`${home}/Library/Application Support/Claude/config.json`, `${appData}/Claude/config.json`]) {
+    try {
+      if (await $.fs.exists(file)) {
+        const mode: unknown = JSON.parse(await $.fs.read(file))?.userThemeMode
+        if (mode === 'light') return true
+        if (mode === 'dark') return false
+        break
+      }
+    } catch {}
+  }
+  try {
+    const mac = await $.process.run(['/usr/bin/defaults', 'read', '-g', 'AppleInterfaceStyle'], { timeoutMs: 5000 })
+    return !/dark/i.test(mac.stdout)
+  } catch {}
+  try {
+    const win = await $.process.run(['reg', 'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'AppsUseLightTheme'], { timeoutMs: 5000 })
+    if (/AppsUseLightTheme/.test(win.stdout)) return /0x1\b/.test(win.stdout)
+  } catch {}
+  return false
+}
+
+// The bar's colors now; checks the mode again at most every 5 seconds, redrawing on a change.
+async function barLook($: EngineInterface) {
+  const now = Date.now()
+  if (now - modeCheckedAt > 5000) {
+    modeCheckedAt = now
+    void isLight($).then(light => update($, lightMode, () => light)).catch(() => {})
+  }
+  return (await read($, lightMode)) ? BAR_LOOKS.light : BAR_LOOKS.dark
+}
 // Which page of the Mods tab is showing: each is short, so the bar never has to scroll.
 const page = atom({ plugin: 'cozy-claude', key: 'page' } as const, 'look')
 const PAGES = [['look', 'Look'], ['sound', 'Sound'], ['chat', 'Chat'], ['eyes', 'Eyes'], ['tabs', 'Tabs & extras']] as const
@@ -1768,7 +1808,7 @@ export const register: Register = on => {
             <Client
               key="strip"
               module="./tabs-client.tsx"
-              props={{ tabs, edge: LINES[now.bubble] ?? '#8a8f98', face: now.buddy, isWorking: e.props.isWorking, ...(upNext === undefined ? {} : { next: upNext }) }}
+              props={{ tabs, look: await barLook($), edge: LINES[now.bubble] ?? '#8a8f98', face: now.buddy, isWorking: e.props.isWorking, ...(upNext === undefined ? {} : { next: upNext }) }}
               width={width}
               height={4}
             />
@@ -1823,6 +1863,7 @@ export const register: Register = on => {
     }
     hadFocus = hasFocus
     const { Box, Button: AppButton, Input, Text: AppText } = $.ui.resolve(e)
+  const { fill: BAR_FILL, ink: BAR_INK, dim: BAR_DIM } = await barLook($)
     // Every word in the bar in a light color of its own, on its dark fill.
     const Text = ({ color, dimColor, children, ...rest }: any) => (
       <AppText {...rest} color={color ?? (dimColor ? BAR_DIM : BAR_INK)}>

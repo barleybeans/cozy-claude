@@ -38,6 +38,7 @@ declare module 'claude-code' {
       calendarNote: string
       hiddenCalendars: Shaped<string[]>
       calendarsOpen: boolean
+      lightMode: boolean
       pictureBeat: number
       pictureNote: string
     }

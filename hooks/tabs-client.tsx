@@ -6,7 +6,7 @@ import type { Beneath, ClientModule } from 'claude-code'
 
 import { BUDDY_GRID, buddyFrame, CELL_PX, CRITTER_PIXEL, inCells } from './pixels.ts'
 
-type Props = { tabs: { id: string; label: string }[]; edge: string; face: boolean; isWorking: boolean; next?: { text: string; isSoon: boolean } }
+type Props = { tabs: { id: string; label: string }[]; look?: { fill: string; ink: string; dim: string }; edge: string; face: boolean; isWorking: boolean; next?: { text: string; isSoon: boolean } }
 
 const GAP = 3
 // The strip's height in rows, outline included, and the gap above the box.
@@ -15,9 +15,6 @@ const LIFT = 0.15
 // A solid fill like the message box's (the app's dark one), so chat words
 // scrolling up behind the strip never show through it.
 // Always dark, with light words of its own, as the bar in register.tsx.
-const FILL = '#1f1f1f'
-const INK = '#ececec'
-const DIM = '#9a9a9a'
 const PIXEL = CRITTER_PIXEL
 const FACE_ROWS = (BUDDY_GRID.tall * PIXEL) / CELL_PX.tall
 export const FACE_COLUMNS = Math.ceil((BUDDY_GRID.wide * PIXEL) / CELL_PX.wide)
@@ -42,6 +39,7 @@ export const spans = (tabs: Props['tabs'], from: number) => {
 const Strip: ClientModule<Props, number> = (props, surface) => {
   const { Box, Text } = surface.elements
   const { tabs, edge, face, isWorking, next } = props
+  const { fill: FILL, ink: INK, dim: DIM } = props.look ?? { fill: '#1f1f1f', ink: '#ececec', dim: '#9a9a9a' }
   const box = boxOf(surface.beneath)
   // The strip stands on the box's top edge, all of it above.
   const top = box === undefined ? 0 : Math.max(0, box.y - STRIP_ROWS - LIFT)
