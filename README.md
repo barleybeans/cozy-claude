@@ -29,7 +29,7 @@ Or from a shell:
 claude plugin install cozy-claude --marketplace barleybeans/cozy-claude
 ```
 
-Installed this way, it updates itself when a new version comes out.
+Installed this way, it can update itself, but you have to turn that on first ([how](#update-to-a-new-version)).
 </details>
 
 That's it. Look for the **Today · To-do · Prompts · Notes · Commands · Mods** bar above your message box. Don't see it? Start a new chat.
@@ -134,6 +134,28 @@ Or paste a picture into the message box, type `background`, and press Enter.
 - When you make a background from a picture, the picture goes to Claude once so it can choose sounds and animations. That uses a little of your own Claude usage. The pixel art itself is made on your computer.
 - Calendar events are read on your computer and aren't sent anywhere. No accounts, no tracking, nothing for the mod's maker to see.
 - Your to-dos, notes, settings and background picture stay on your own computer.
+
+## Update to a new version
+
+Cozy Claude doesn't update by itself unless you set it up to. See what's new on the [Releases page](https://github.com/barleybeans/cozy-claude/releases).
+
+**Installed from the download (Claude desktop app):** the copy you uploaded stays the same until you upload a new one.
+1. **[Download the newest version](https://github.com/barleybeans/cozy-claude/releases/latest/download/cozy-claude.plugin)**. Same link as before.
+2. In the Claude desktop app, click **Plugins** on the left side, find **cozy-claude**, and remove it.
+3. Click **Add**, then **Upload plugin**, and pick the new **cozy-claude.plugin** from your **Downloads** folder.
+4. Start a new chat.
+
+Your to-dos, notes and settings stay put.
+
+**Installed in a terminal:** update any time from a shell:
+
+```bash
+claude plugin update cozy-claude
+```
+
+Then start a new chat, or type `/reload-plugins`.
+
+To get new versions by themselves, turn on auto-update once: type `/plugin` at the Claude prompt, open the **Marketplaces** tab, pick **cozy-claude**, and turn on auto-update. A new version then arrives within a few minutes after you start Claude. A chat that was already open shows it after `/reload-plugins`.
 
 ## Remove it
 
