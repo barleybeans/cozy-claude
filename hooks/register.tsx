@@ -596,7 +596,18 @@ async function barLook($: EngineInterface) {
   const now = Date.now()
   if (now - modeCheckedAt > 5000) {
     modeCheckedAt = now
-    void isLight($).then(light => update($, lightMode, () => light)).catch(() => {})
+    // Saving while the bar is being drawn is refused, so check and save just after.
+    $.clock.after(0, async () => {
+      try {
+        const light = await isLight($)
+        const was = await read($, lightMode)
+        await update($, lightMode, () => light)
+        // Your message bubbles follow the bar: light in light mode, dark in dark mode.
+        if (was !== light) await draw($, await read($, look))
+      } catch (error) {
+        $.ui.log(`cozy-claude: light mode check: ${why(error)}`, { to: 'debug' })
+      }
+    })
   }
   return (await read($, lightMode)) ? BAR_LOOKS.light : BAR_LOOKS.dark
 }
@@ -699,17 +710,22 @@ export const outlineOf = (line: `#${string}` | undefined) => {
   return `#${rgb.map(one => one.toString(16).padStart(2, '0')).join('')}` as `#${string}`
 }
 
-const speech = (line: `#${string}` | undefined) => ({
-  color: '#ffffff' as const,
+// Light mode's bubble, to match the frosted white bar: the bubble color, mostly white.
+export const paleOf = (line: `#${string}` | undefined) =>
+  `#${channels(line ?? '#8a8f98').map(one => Math.round(one * 0.14 + 255 * 0.86).toString(16).padStart(2, '0')).join('')}` as `#${string}`
+
+const speech = (line: `#${string}` | undefined, light = false) => ({
+  // Dark mode: light words on a dark bubble. Light mode: dark words on a pale one, like the bar.
+  color: light ? ('#1f1f1f' as const) : ('#ffffff' as const),
   // The app's box under the words: the very same color as the bubble.
-  backgroundColor: shadeOf(line),
+  backgroundColor: light ? paleOf(line) : shadeOf(line),
   fill: {
     vector: {
       viewBox: [34, 22] as const,
       slice: [PAD.top, PAD.tail, PAD.bottom, PAD.near] as const,
       paths: [
-        { d: BODY, color: shadeOf(line) },
-        { d: EDGE, color: outlineOf(line), strokeWidth: 1 },
+        { d: BODY, color: light ? paleOf(line) : shadeOf(line) },
+        { d: EDGE, color: light ? (line ?? '#8a8f98') : outlineOf(line), strokeWidth: 1 },
       ],
     },
   },
@@ -719,11 +735,11 @@ const speech = (line: `#${string}` | undefined) => ({
   paddingRight: PAD.tail,
 })
 
-const themeOf = (now: Look, under: Under = 'tint'): ThemeSetArgs | undefined => {
+const themeOf = (now: Look, under: Under = 'tint', light = false): ThemeSetArgs | undefined => {
   const isDark = now.retro || now.background === 'stars'
   const line = LINES[now.bubble]
   void under
-  const bubble = speech(line)
+  const bubble = speech(line, light && !isDark)
   const sized = TEXT_SIZES[now.textSize]
   const style: ThemeStyle = {
     ...(now.retro
@@ -765,8 +781,9 @@ let soundStatus = ''
 let bubbleStatus = ''
 
 async function draw($: EngineInterface, now: Look) {
-  const wanted = themeOf(now)
-  const mark = JSON.stringify([now.background, now.background === 'mine' ? (picture?.made ?? 0) : 0, now.retro, now.blur, now.weather && now.sky, now.sound, now.volume, now.bubble, now.calm, now.textSize])
+  const light = await read($, lightMode)
+  const wanted = themeOf(now, 'tint', light)
+  const mark = JSON.stringify([light, now.background, now.background === 'mine' ? (picture?.made ?? 0) : 0, now.retro, now.blur, now.weather && now.sky, now.sound, now.volume, now.bubble, now.calm, now.textSize])
 
   if (mark === drawn) {
     return
@@ -840,7 +857,11 @@ async function loadLook($: EngineInterface, file: string): Promise<Look> {
     place: typeof held?.place === 'string' ? held.place.slice(0, 80) : '',
     sky:
       FALLS.concat('none').includes(held?.sky?.fall) && [0, 1, 2, 3].includes(held?.sky?.clouds) && typeof held?.sky?.night === 'boolean'
-        ? { fall: held.sky.fall, clouds: held.sky.clouds, night: held.sky.night }
+        ? {
+            fall: held.sky.fall, clouds: held.sky.clouds, night: held.sky.night,
+            ...(typeof held.sky.fog === 'boolean' ? { fog: held.sky.fog } : {}),
+            ...(typeof held.sky.snow === 'boolean' ? { snow: held.sky.snow } : {}),
+          }
         : null,
   }
 }
@@ -2295,28 +2316,27 @@ export const register: Register = on => {
                 )
               })}
             </Box>
-            <Box flexDirection="row" gap={1} alignItems="center">
-              <Box flexGrow={1} flexShrink={1}>
-                <Input
-                  key={`new-${field}`}
-                  placeholder='Add a task, like "essay friday"'
-                  submitLabel="add"
-                  autoFocus
-                  onSubmit={async value => {
-                    const text = value.trim()
+            {/* The box gets the whole width, like the Notes box: squeezed into a row, its hint was cut off. */}
+            <Input
+              key={`new-${field}`}
+              placeholder='Add a task, like "essay friday"'
+              submitLabel="add"
+              autoFocus
+              onSubmit={async value => {
+                const text = value.trim()
 
-                    if (text !== '' && (await addTodo($, text))) {
-                      await update($, added, n => n + 1)
-                    }
-                  }}
-                />
-              </Box>
-              {left < list.length && (
+                if (text !== '' && (await addTodo($, text))) {
+                  await update($, added, n => n + 1)
+                }
+              }}
+            />
+            {left < list.length && (
+              <Box flexDirection="row" justifyContent="flex-end">
                 <Button key="clear" plain dimColor onPress={() => changeTodos($, all => all.filter(t => !t.isDone))}>
                   Clear done
                 </Button>
-              )}
-            </Box>
+              </Box>
+            )}
           </Box>
         )}
         {open === 'prompts' && (

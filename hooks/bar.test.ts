@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 import { buddy } from './buddy.ts'
 import { SCENES } from './scenes.ts'
 import { STRIPS } from './strips.ts'
-import { dress, fingerprint, inOrder, outlineOf, shadeOf, skyFor, spoken, stepped } from './register.tsx'
+import { dress, fingerprint, inOrder, outlineOf, paleOf, shadeOf, skyFor, spoken, stepped } from './register.tsx'
 import { dayOf, dueLabel, dueOf } from './dates.ts'
 import { ambienceFor, mixFor } from './sounds.ts'
 import { pin, recentOf, unpin, used } from './commands.ts'
@@ -903,6 +903,18 @@ test('every outline color keeps white words readable on it', () => {
   }
   for (const hex of ['#3ddc6a', '#d97757', '#4a90e2', '#9b6bdf', '#e86aa6', '#8a8f98']) {
     expect(1.05 / (light(outlineOf(hex as `#${string}`)) + 0.05) >= 4.5).toBe(true)
+  }
+})
+
+test('in light mode, dark words read on every pale bubble', () => {
+  const light = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
+  }
+  for (const hex of ['#3ddc6a', '#d97757', '#4a90e2', '#9b6bdf', '#e86aa6', '#8a8f98']) {
+    const pale = paleOf(hex as `#${string}`)
+    expect(pale).toMatch(/^#[0-9a-f]{6}$/)
+    expect((light(pale) + 0.05) / (light('#1f1f1f') + 0.05) >= 7).toBe(true)
   }
 })
 

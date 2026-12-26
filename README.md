@@ -14,6 +14,8 @@ The current version is **1.0**. Please use it: version 1.1 is still being worked
 2. Open the Claude desktop app. Click **Plugins** on the left side, then **Add**, then **Upload plugin**.
 3. Pick **cozy-claude.plugin** from your **Downloads** folder. Don't unzip or rename it.
 
+Needs Claude Code **2.1.358 or newer** (the version tested). Older versions may not load the mod at all.
+
 <details>
 <summary>Other ways to install (for Claude Code in a terminal)</summary>
 
@@ -32,7 +34,7 @@ claude plugin install cozy-claude --marketplace barleybeans/cozy-claude
 Installed this way, it updates itself when a new version comes out.
 </details>
 
-That's it. Look for the **Today · To-do · Prompts · Notes · Commands · Mods** bar above your message box. Don't see it? Start a new chat.
+That's it. Look for the **Today · To-do · Prompts · Notes · Commands · Mods** bar above your message box. Don't see it? Start a new chat. A chat that was already open may not show it until you quit Claude and open it again.
 
 **What happens the first time**
 - Your weather is looked up for your area, so the scene matches outside within a minute.
@@ -124,15 +126,17 @@ Feels too close? Under the backgrounds, click **Zoom out** or **Zoom out more** 
 
 Or paste a picture into the message box, type `background`, and press Enter.
 
-**Pick a different background:** turn off **Match my weather** on **Mods → Look**, then click any background.
+**Pick a different background:** on **Mods → Look**, click any background. With **Match my weather** on, the real weather is laid over the one you pick. Clicking the background that's already on turns it off, which leaves a plain dark screen: click any background to bring one back.
 
 **Something looks wrong?** Start a new chat. If that doesn't fix it, quit Claude and open it again.
+
+**Bar missing after reopening Claude?** Your to-dos and notes are still saved. Send a message or start a new chat, and the bar comes back.
 
 ## Good to know
 
 - To guess your weather, it looks up your rough area (city level) from your internet connection, using get.geojs.io and open-meteo.com. To turn that off, or to type your city yourself, go to **Mods → Look**.
 - When you make a background from a picture, the picture goes to Claude once so it can choose sounds and animations. That uses a little of your own Claude usage. The pixel art itself is made on your computer.
-- Calendar events are read on your computer and aren't sent anywhere. No accounts, no tracking, nothing for the mod's maker to see.
+- Calendar events are read on your computer. They're only sent to Claude if you click **Ask Claude** on the Today tab: that puts up to 8 event titles and times in your message box, and they go to Claude only when you press Enter. No accounts, no tracking, nothing for the mod's maker to see.
 - Your to-dos, notes, settings and background picture stay on your own computer.
 
 ## Remove it
@@ -159,18 +163,21 @@ To also forget where you installed it from: `/plugin marketplace remove cozy-cla
 
 **Just want a break instead?** Turn it off without removing it: `/plugin disable cozy-claude`, and later `/plugin enable cozy-claude`. Your to-dos and notes stay put.
 
-**Delete your saved stuff too (optional):** removing the mod keeps your to-dos, notes, saved prompts, calendar links and settings, in case you come back. They are small files whose names start with `cozy-claude` in the `.claude` folder in your home folder. To delete them:
+**Delete your saved stuff too (optional):** removing the mod keeps your to-dos, notes, saved prompts, calendar links and settings, in case you come back. They are small files whose names start with `cozy-claude` in the `.claude` folder in your home folder, plus a leftover file and empty folder in `.claude/plugins`. To delete them:
 
 - **Mac:** in the Terminal app, run:
 
   ```bash
   rm ~/.claude/cozy-claude*
+  rm -f ~/.claude/plugins/store/cozy-claude*
+  rmdir ~/.claude/plugins/data/cozy-claude 2>/dev/null
   ```
 
 - **Windows:** in PowerShell, run:
 
   ```powershell
   Remove-Item "$HOME\.claude\cozy-claude*"
+  Remove-Item "$HOME\.claude\plugins\store\cozy-claude*", "$HOME\.claude\plugins\data\cozy-claude" -Recurse -ErrorAction SilentlyContinue
   ```
 
 Pasted calendar links are in those files too, so delete them if you're passing the computer on to someone else.
