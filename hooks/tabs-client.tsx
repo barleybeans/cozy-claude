@@ -36,6 +36,12 @@ export const spans = (tabs: Props['tabs'], from: number) => {
   })
 }
 
+// What the strip last told the mod, and when by its own clock: it says whether it
+// is on screen at once on a change, and again every 2 seconds, so the mod can bring
+// its own bar back when the strip found no box or stopped running.
+let told: { isPlaced: boolean; at: number } | undefined
+export const TELL_EVERY_MS = 2000
+
 const Strip: ClientModule<Props, number> = (props, surface) => {
   const { Box, Text } = surface.elements
   const { tabs, edge, face, isWorking, next } = props
@@ -60,6 +66,14 @@ const Strip: ClientModule<Props, number> = (props, surface) => {
       surface.post({ hide: true })
     }
   })
+
+  const isPlaced = box !== undefined
+  const clock = surface.state ?? 0
+
+  if (told === undefined || told.isPlaced !== isPlaced || clock < told.at || clock - told.at >= TELL_EVERY_MS) {
+    told = { isPlaced, at: clock }
+    surface.post({ placed: isPlaced })
+  }
 
   if (box === undefined) {
     return <Box width={surface.columns} height={surface.rows} />

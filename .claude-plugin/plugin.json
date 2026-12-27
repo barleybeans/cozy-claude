@@ -1,7 +1,7 @@
 {
   "name": "cozy-claude",
-  "version": "1.1.0",
-  "description": "Cozy pixel-art backgrounds that follow your weather, a little Claude critter, soft sounds, and handy Today, To-do, Prompts, Notes and Commands tabs. No setup needed.",
+  "version": "1.2.1",
+  "description": "Cozy pixel-art backgrounds that follow your weather, a little Claude critter, soft sounds, handy Today, To-do, Prompts, Notes and Commands tabs, and Today's three: a tiny daily step for what you care about, set up with Claude.",
   "author": {
     "name": "barleybeans"
   },

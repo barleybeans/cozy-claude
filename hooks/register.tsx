@@ -1,9 +1,11 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, ThemeSetArgs, ThemeStyle } from 'claude-code'
+import type { EngineInterface, Register, ThemeColors, ThemeSetArgs, ThemeStyle } from 'claude-code'
 
-import type { Look, Mod, Note, Sky, Tab, Todo } from '../types'
+import type { Look, Mod, Note, Plan, Sky, Slot, Tab, Theme, Todo } from '../types'
 import { buddy, BUDDY_SIZE, peek, PEEK_SIZE } from './buddy.ts'
 import { dayOf, dueLabel, dueOf } from './dates.ts'
+import { anyDone, dayPlanOf, FIRST_PLAN, firstStep, freeTimes, isSetUp, NAGS, nudgeFor, planFrom, slotsOf, streakLabel, summaryOf, withSetup, streakOf, tomorrowOf, trimmed, wakeFrom, wakeLabel, withAnchor, withDone, withNudged, withStep } from './plan.ts'
+import { ARCHIVE_WORD, askClaude, isArchiveAsk, tryArchive } from './archive.ts'
 import { ambienceFor, MIXES, mixFor, VOLUMES } from './sounds.ts'
 import { firstSaved, pin, recentOf, savedFrom, unpin, used } from './commands.ts'
 import { CALENDAR_SCRIPT, clockOf, dayFrom, daysOf, eventsFromIcs, linkLabel, linkOf, nextUp, untilLabel } from './calendar.ts'
@@ -99,6 +101,137 @@ export const inOrder = (list: Todo[]) => {
 
   return [...dated, ...open.filter(one => one.due === undefined), ...list.filter(one => one.isDone)]
 }
+
+// Today's three (plan.ts): its own file, shared by every chat like the to-dos.
+const plan = atom({ plugin: 'cozy-claude', key: 'plan' } as const, FIRST_PLAN, { shape: 'plan-1' })
+// A new key gives the step fields a fresh, empty start after each save.
+const planField = atom({ plugin: 'cozy-claude', key: 'planField' } as const, 0)
+const planDay = atom({ plugin: 'cozy-claude', key: 'planDay' } as const, 'today')
+const planSettings = atom({ plugin: 'cozy-claude', key: 'planSettings' } as const, false)
+
+async function planFile($: EngineInterface) {
+  return `${await homeOf($)}/.claude/cozy-claude-today.json`
+}
+
+// Throws on a damaged file, so that a change never overwrites it.
+async function loadPlan($: EngineInterface, file: string): Promise<Plan> {
+  return (await loadPlanWithExtras($, file)).plan
+}
+
+// What this version knows of the file. Anything else in it (a field a newer
+// version added) is kept as it was on every save, so an older copy of the mod
+// still open in another chat never wipes it.
+const PLAN_KEYS = ['nag', 'anchor', 'wake', 'slots', 'reward', 'days', 'greeted', 'nagged', 'reminded']
+
+async function loadPlanWithExtras($: EngineInterface, file: string): Promise<{ plan: Plan; extras: Record<string, unknown> }> {
+  if (!(await $.fs.exists(file))) {
+    return { plan: FIRST_PLAN, extras: {} }
+  }
+  const raw: unknown = JSON.parse(await $.fs.read(file))
+  const plan = planFrom(raw)
+  const extras = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([key]) => !PLAN_KEYS.includes(key)))
+
+  return { plan, extras }
+}
+
+async function showPlan($: EngineInterface, held: Plan) {
+  if (JSON.stringify(await read($, plan)) !== JSON.stringify(held)) {
+    await update($, plan, () => held)
+  }
+}
+
+async function refreshPlan($: EngineInterface) {
+  try {
+    await showPlan($, await loadPlan($, await planFile($)))
+  } catch {
+    // Half written by another chat, or damaged: keep what is on screen.
+  }
+}
+
+// Writes only over the version it read, like the to-dos. fn may answer
+// undefined to change nothing (another chat already did it).
+async function changePlan($: EngineInterface, fn: (held: Plan, today: string) => Plan | undefined): Promise<boolean> {
+  try {
+    const file = await planFile($)
+    const today = dayOf(new Date(await $.clock.now()))
+
+    for (let tries = 0; tries < 5; tries++) {
+      const version = (await $.fs.exists(file)) ? ((await $.fs.stat(file)).version ?? 0) : 0
+      const { plan: held, extras } = await loadPlanWithExtras($, file)
+      const changed = fn(held, today)
+
+      if (changed === undefined) {
+        await showPlan($, held)
+
+        return false
+      }
+      const kept = trimmed(changed, today)
+      const { isSet } = await $.fs.write(file, JSON.stringify({ ...extras, ...kept }, null, 2) + '\n', { ifVersion: version })
+
+      if (isSet) {
+        await showPlan($, kept)
+
+        return true
+      }
+    }
+    $.ui.toast("Today's three is busy. Try again.")
+  } catch (error) {
+    $.ui.toast(`Today's three not saved: ${error instanceof Error ? error.message : String(error)}`)
+  }
+
+  return false
+}
+
+// Once a minute: the morning hello (the first time Claude opens each day),
+// Nagbot's check-ins (11 AM, 2 PM, 5 PM until a step is done), and the evening
+// "pick tomorrow's three". Each is said once, in one chat only: the first to
+// write it to the file.
+async function checkNudge($: EngineInterface) {
+  const now = new Date(await $.clock.now())
+  let said: ReturnType<typeof nudgeFor>
+  const isClaimed = await changePlan($, (held, today) => {
+    said = nudgeFor(held, now)
+
+    return said === undefined ? undefined : withNudged(held, said)
+  })
+
+  if (!isClaimed || said === undefined) {
+    return
+  }
+  const shown = await read($, look)
+
+  if (shown.today && !shown.hidden) {
+    await update($, planDay, () => (said?.kind === 'evening' ? 'tomorrow' : 'today'))
+    await show($, 'today')
+  }
+  $.ui.toast(said.text)
+}
+
+// Set up with Claude: a starter message in the chat box. Claude asks a few
+// questions and sets everything with the set_up_today tool (registered at
+// session.start), whose description tells it how.
+export const SETUP_PROMPT =
+  "Help me set up Today's three in Cozy Claude. Ask me a few quick questions, one at a time, then set it up for me and explain how it all works."
+
+async function askSetup($: EngineInterface) {
+  await $.prompt.fill({ text: SETUP_PROMPT, mode: 'replace' })
+  await close($)
+}
+
+// What the set_up_today tool tells Claude: how to set Today's three up with
+// someone, and what to explain once it's done.
+const SETUP_TOOL_ABOUT = [
+  "Sets up and changes Today's three in the Cozy Claude bar above the message box: each day, one tiny first step for each of up to three things the person wants to make progress on, plus a morning habit, a wake-up time, a reward and reminders. Call it with no fields to read the current setup, the calendar status and what to explain.",
+  'To set it up with someone, ask one short question at a time, in plain, friendly words:',
+  '1. What 1 to 3 things they want to make a little progress on each day (a project, a skill, a hobby, schoolwork, health). Each becomes a slot: a short name, an emoji, and a hint of at most 20 characters showing a tiny first step, like "10 min guitar".',
+  '2. A small morning habit to start the day, like "10 min outside before screens", and a wake-up time to aim for. Both optional.',
+  '3. A reward they get after the first step, like "games" or "an episode of my show". Optional, never framed as a punishment.',
+  '4. How much reminding they want: "off", "gentle" (a hello the first time Claude opens each day, and a reminder in the evening to pick tomorrow\'s three) or "nagbot" (gentle, plus check-ins at 11 AM, 2 PM and 5 PM, each a little firmer, until a step is done).',
+  '5. Their first tiny steps for today (or tomorrow, if it is evening). Tiny means 5 to 15 minutes, easy to start. If they would rather you choose, pick one for each slot from their open to-dos, which the result lists (call with no fields first to see them), soonest due first, and say which you picked and why.',
+  "Then call this tool once with everything. If the calendar status says the Mac calendar is denied or unavailable, offer to connect a calendar: the person pastes their calendar's private iCal link (Google: Settings, the calendar, \"Secret address in iCal format\"; Outlook: Settings, Calendar, Shared calendars, Publish, ICS link), and you pass it as calendar_link.",
+  'Afterwards, explain how it works in a few short, plain lines, as the result describes. Keep it encouraging: streaks celebrate, a missed day just starts a fresh count.',
+  "Morning email (optional): if you can create scheduled tasks and send email through a connected Gmail, offer a short email each morning, about 30 minutes after their wake-up time. Confirm the time and that it goes to their own address only, then create a daily task whose prompt is self-contained: call mcp__cozy-claude__set_up_today with no fields; if today's steps aren't picked, choose one per slot from the open to-dos and set them with `today`; then email the person, at their own address and no one else, a short, kind summary with the subject \"Your day, <weekday, month day>: first up, <first step>\" and, in plain lines: the morning habit, today's three with the first on top, today's events and free time, any streaks, the reward, and one encouraging line. Mention that scheduled tasks run only while the Claude app is open and the computer is awake.",
+].join('\n')
 
 // Quick notes and saved prompts: short lines in a file each, shared by every chat.
 const notes = atom({ plugin: 'cozy-claude', key: 'notes' } as const, [], { shape: 'notes-1' })
@@ -552,64 +685,123 @@ const tab = atom({ plugin: 'cozy-claude', key: 'tab' } as const, 'none')
 // The width of the message box in cells, once the app offers the spot on its top
 // edge: then the closed bar floats there as a strip, with no panel around it.
 const floating = atom({ plugin: 'cozy-claude', key: 'floating' } as const, 0)
+// Whether the strip has said it is on screen, standing on the message box. Until it
+// says so, and again once it goes quiet, the bar keeps its own row: an offered spot
+// alone is no proof the strip drew (its frame can fail to load, or find no box).
+const stripShown = atom({ plugin: 'cozy-claude', key: 'stripShown' } as const, false)
+let stripHeardAt = 0
+// The strip says it is there about every 2 seconds; this long without a word is gone.
+export const STRIP_QUIET_MS = 6000
+
+async function hearStrip($: EngineInterface, isPlaced: boolean) {
+  stripHeardAt = await $.clock.now()
+
+  if ((await read($, stripShown)) !== isPlaced) {
+    await update($, stripShown, () => isPlaced)
+  }
+}
+
+async function checkStrip($: EngineInterface) {
+  if (!(await read($, stripShown))) {
+    return
+  }
+  const now = await $.clock.now()
+
+  // With a tab open the strip steps aside on purpose: that is not going quiet.
+  if ((await read($, tab)) !== 'none' || (await read($, look)).hidden) {
+    stripHeardAt = now
+
+    return
+  }
+  if (now - stripHeardAt > STRIP_QUIET_MS) {
+    await update($, stripShown, () => false)
+  }
+}
 const GAP_CELLS = 1.3
-// The bar's solid fill, open or closed: always dark, in light mode too. A mod can't
-// ask which mode the app is in, and the app draws no fill for its theme colors, so
-// the bar stays dark and its words get light colors of their own (BAR_INK, BAR_DIM),
-// readable on any computer instead of following the app's dark-in-light-mode text.
-// Dark mode: a solid dark bar with light words. Light mode: frosted white with dark words.
+// The bar's solid fill, open or closed, and its words, which follow Claude's own light
+// or dark mode (checkMode). The app draws no fill for its theme colors, so the bar has
+// colors of its own. Dark mode: a solid dark bar with light words. Light mode: frosted
+// white with dark words.
 export const BAR_LOOKS = {
   dark: { fill: '#1f1f1f', ink: '#ececec', dim: '#9a9a9a' },
   light: { fill: '#ffffffbf', ink: '#1f1f1f', dim: '#6b6b6b' },
 }
-// A mod can't ask the app for its mode, so read what Claude saved ("userThemeMode"),
-// and when that follows the system, ask the system (Mac, then Windows). Unknown: dark.
+// A mod can't ask the app for its mode, so read what Claude saved: "userThemeMode" in
+// its config.json is "light", "dark" or "system", and "system" asks the computer (Mac,
+// then Windows). Every chat reads that same file, so they all agree.
 const lightMode = atom({ plugin: 'cozy-claude', key: 'lightMode' } as const, false)
-let modeCheckedAt = 0
+// How often each chat looks again, so a change of mode reaches it within seconds.
+export const MODE_EVERY = 3000
 
-async function isLight($: EngineInterface): Promise<boolean> {
+// true for light, false for dark, undefined when it can't tell (keep what shows).
+export async function isLight($: EngineInterface): Promise<boolean | undefined> {
   const home = await homeOf($)
   const appData = (await $.env.get('APPDATA')) ?? `${home}/AppData/Roaming`
   for (const file of [`${home}/Library/Application Support/Claude/config.json`, `${appData}/Claude/config.json`]) {
+    let isThere = false
     try {
-      if (await $.fs.exists(file)) {
-        const mode: unknown = JSON.parse(await $.fs.read(file))?.userThemeMode
-        if (mode === 'light') return true
-        if (mode === 'dark') return false
-        break
-      }
+      isThere = await $.fs.exists(file)
     } catch {}
+    if (!isThere) continue
+    let mode: unknown
+    try {
+      mode = JSON.parse(await $.fs.read(file))?.userThemeMode
+    } catch {
+      // Caught mid-save, or not readable just now: never guess from the computer instead.
+      return undefined
+    }
+    if (mode === 'light') return true
+    if (mode === 'dark') return false
+    break
   }
   try {
+    // Exit 0 with "Dark" in dark mode; in light mode the Mac has no such setting.
     const mac = await $.process.run(['/usr/bin/defaults', 'read', '-g', 'AppleInterfaceStyle'], { timeoutMs: 5000 })
-    return !/dark/i.test(mac.stdout)
+    if (/dark/i.test(mac.stdout)) return false
+    if (/does not exist/i.test(mac.stderr) || (mac.exitCode !== 0 && mac.stdout.trim() === '')) return true
   } catch {}
   try {
     const win = await $.process.run(['reg', 'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'AppsUseLightTheme'], { timeoutMs: 5000 })
     if (/AppsUseLightTheme/.test(win.stdout)) return /0x1\b/.test(win.stdout)
   } catch {}
-  return false
+  return undefined
 }
 
-// The bar's colors now; checks the mode again at most every 5 seconds, redrawing on a change.
-async function barLook($: EngineInterface) {
-  const now = Date.now()
-  if (now - modeCheckedAt > 5000) {
-    modeCheckedAt = now
-    // Saving while the bar is being drawn is refused, so check and save just after.
-    $.clock.after(0, async () => {
-      try {
-        const light = await isLight($)
-        const was = await read($, lightMode)
-        await update($, lightMode, () => light)
-        // Your message bubbles follow the bar: light in light mode, dark in dark mode.
-        if (was !== light) await draw($, await read($, look))
-      } catch (error) {
-        $.ui.log(`cozy-claude: light mode check: ${why(error)}`, { to: 'debug' })
-      }
-    })
+// Looks at Claude's mode and, when it changed, saves it, which redraws the bar.
+// Run from a timer, never while drawing (saving then is refused). A failed look or
+// save changes nothing and is simply tried again at the next one.
+async function checkMode($: EngineInterface, redraw = true) {
+  try {
+    const light = await isLight($)
+    if (light === undefined || light === (await read($, lightMode))) return
+    await update($, lightMode, () => light)
+    // Your message bubbles follow the bar: light in light mode, dark in dark mode.
+    if (redraw) await draw($, await read($, look))
+  } catch (error) {
+    $.ui.log(`cozy-claude: light mode check: ${why(error)}`, { to: 'debug' })
   }
-  return (await read($, lightMode)) ? BAR_LOOKS.light : BAR_LOOKS.dark
+}
+
+// Whether the chat shows light now: retro and the starry night are always dark, a Light
+// or Dark theme picks its own mode, and anything else follows Claude's setting.
+export const isLightLook = (now: Look, claudeLight: boolean) =>
+  now.retro || now.background === 'stars' ? false : now.theme === 'light' ? true : now.theme === 'dark' ? false : claudeLight
+
+// The bar's colors in a mode: a color theme tints its fill, a little, with its color.
+export const barLookFor = (theme: Theme, light: boolean) => {
+  const base = light ? BAR_LOOKS.light : BAR_LOOKS.dark
+  const line = LINES[theme]
+
+  if (line === undefined) return base
+
+  return { ...base, fill: light ? `${mix('#ffffff', line, 0.1)}bf` : mix(BAR_LOOKS.dark.fill, line, 0.14) }
+}
+
+// The bar's colors now. Only reads: checkMode keeps Claude's mode up to date.
+async function barLook($: EngineInterface) {
+  const now = await read($, look)
+
+  return barLookFor(now.theme, isLightLook(now, await read($, lightMode)))
 }
 // Which page of the Mods tab is showing: each is short, so the bar never has to scroll.
 const page = atom({ plugin: 'cozy-claude', key: 'page' } as const, 'look')
@@ -619,12 +811,14 @@ const BACKGROUNDS = Object.keys(SCENES)
 const FIRST_LOOK: Look = {
   background: 'winter', blur: false, weather: true, place: '', sky: null, buddy: true, retro: false, todo: true,
   today: true, prompts: true, notes: true, commands: true, hidden: false, sound: true, volume: 'quiet', done: true,
-  bubble: 'off', answerBar: true, readAnswer: true, zoom: 'fill',
+  theme: 'auto', answerBar: true, readAnswer: true, zoom: 'fill',
   calm: 'vivid', textSize: 'normal',
 }
 // Eyes: how solid the chat's panels are over the background (the app's own
 // is 0.6), and the chat's text size and line spacing (the app's own for normal).
 const CALMS = { vivid: 0.6, soft: 0.75, calm: 0.88 } as const
+// The glass of a color theme in dark mode, a little more solid than vivid.
+export const DEEP_GLASS = 0.74
 const TEXT_SIZES = { normal: undefined, larger: { fontSize: 17, lineHeight: 27 }, largest: { fontSize: 19, lineHeight: 31 } } as const
 const RETRO_SIZES = { normal: { fontSize: 14, lineHeight: 22 }, larger: { fontSize: 16, lineHeight: 26 }, largest: { fontSize: 18, lineHeight: 29 } } as const
 
@@ -632,10 +826,22 @@ const RETRO_SIZES = { normal: { fontSize: 14, lineHeight: 22 }, larger: { fontSi
 const ZOOMS = { fill: 1, out: 0.8, far: 0.62 } as const
 type Flag = 'blur' | 'buddy' | 'retro' | 'today' | 'todo' | 'weather' | 'prompts' | 'notes' | 'commands' | 'hidden' | 'sound' | 'done' | 'answerBar' | 'readAnswer'
 const FLAGS: Flag[] = ['blur', 'buddy', 'retro', 'today', 'todo', 'weather', 'prompts', 'notes', 'commands', 'hidden', 'sound', 'done', 'answerBar', 'readAnswer']
-// The one color for message bubbles and the bar's outline, in Chat preferences.
-const LINES: Record<string, `#${string}`> = { green: '#3ddc6a', orange: '#d97757', blue: '#4a90e2', purple: '#9b6bdf', pink: '#e86aa6', gray: '#8a8f98' }
+// Themes, on the Chat page: one pick that colors as much of Claude as a mod can reach.
+// Match Claude keeps the app's own colors and its light or dark setting. Light and
+// Dark set that mode for the chat. A color theme tints the chat in Claude's own light
+// or dark mode: the page, panels and menus, buttons and links, the frosted glass over
+// a background (which the sidebar and top bar are drawn with too), your message bubbles
+// with a soft glow, and the bar and its edge.
+export const THEMES: Theme[] = ['auto', 'light', 'dark', 'orange', 'red', 'pink', 'purple', 'blue', 'green']
+const THEME_NAMES: Record<Theme, string> = {
+  auto: 'Match Claude', light: 'Light', dark: 'Dark', orange: 'Orange', red: 'Red', pink: 'Pink', purple: 'Purple', blue: 'Blue', green: 'Green',
+}
+// Each color theme's own color: the bubbles' outline, the bar's edge and Claude's accent.
+export const LINES: Partial<Record<Theme, `#${string}`>> = {
+  orange: '#d97757', red: '#e5534b', pink: '#e86aa6', purple: '#9b6bdf', blue: '#4a90e2', green: '#3ddc6a',
+}
 // The switches in the Mods tab. A file holds them, so every chat follows along.
-const look = atom({ plugin: 'cozy-claude', key: 'look' } as const, FIRST_LOOK, { shape: 'look-12' })
+const look = atom({ plugin: 'cozy-claude', key: 'look' } as const, FIRST_LOOK, { shape: 'look-13' })
 // Your own picture, made into a background (picture.ts): 'mine' in the list.
 // Kept in its own file; the beat redraws the backdrop when it changes.
 let picture: Picture | null = null
@@ -714,9 +920,96 @@ export const outlineOf = (line: `#${string}` | undefined) => {
 export const paleOf = (line: `#${string}` | undefined) =>
   `#${channels(line ?? '#8a8f98').map(one => Math.round(one * 0.14 + 255 * 0.86).toString(16).padStart(2, '0')).join('')}` as `#${string}`
 
-const speech = (line: `#${string}` | undefined, light = false) => ({
+// A color's hue, 0 to 360, and a color from hue, saturation and lightness (0 to 1).
+const hueOf = (hex: string) => {
+  const [r = 0, g = 0, b = 0] = channels(hex).map(one => one / 255)
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)]
+  const spread = max - min
+
+  if (spread === 0) return 0
+  const sixth = max === r ? ((g - b) / spread) % 6 : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4
+
+  return (sixth * 60 + 360) % 360
+}
+const hsl = (hue: number, saturation: number, lightness: number): `#${string}` => {
+  const a = saturation * Math.min(lightness, 1 - lightness)
+  const part = (n: number) => {
+    const k = (n + hue / 30) % 12
+
+    return Math.round(255 * (lightness - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
+  }
+
+  return `#${[part(0), part(8), part(4)].map(one => one.toString(16).padStart(2, '0')).join('')}`
+}
+
+// A color theme's frost: the see-through glass over the background takes its color.
+// The app draws the left sidebar and the top bar with that same glass (the top bar a
+// little thinner), so all three warm up together. Dark mode gets a deep shade of the
+// color, light mode a pale one, each a little more solid than the app's own 0.6 so the
+// color holds up against a bright picture behind it.
+export const LIGHT_FROST = 0.66
+export const frostOf = (theme: Theme, light: boolean) => {
+  const line = LINES[theme]
+
+  if (line === undefined) return undefined
+  const hue = hueOf(line)
+
+  return light ? { tint: hsl(hue, 0.9, 0.88), opacity: LIGHT_FROST } : { tint: hsl(hue, 0.55, 0.15), opacity: DEEP_GLASS }
+}
+
+// A color theme's palette for the whole app, light and dark, made once and kept:
+// grays taken from its hue (the page darkest, then cards, panels and menus), its
+// color as the accent, and red, green, amber and purple nudged toward it.
+const palettes = new Map<Theme, { theme: ThemeColors; problems: string[] }>()
+export function paletteOf(theme: Theme) {
+  const line = LINES[theme]
+
+  if (line === undefined) return undefined
+  const made = palettes.get(theme)
+
+  if (made !== undefined) return made
+  const hue = hueOf(line)
+  const tuned = (base: string) => mix(base, line, 0.15)
+  const fresh = makeColors({
+    label: `Cozy ${THEME_NAMES[theme]}`,
+    roles: { accent: line, danger: tuned('#d9534f'), success: tuned('#3fa860'), warning: tuned('#d19a2a'), pro: tuned('#8f6bd6') },
+    light: {
+      gray: {
+        anchors: {
+          'surface-0': hsl(hue, 0.38, 0.92),
+          'surface-1': hsl(hue, 0.45, 0.95),
+          'surface-2': hsl(hue, 0.5, 0.975),
+          'text-primary': hsl(hue, 0.3, 0.12),
+          'text-secondary': hsl(hue, 0.18, 0.28),
+          'text-muted': hsl(hue, 0.12, 0.38),
+        },
+      },
+    },
+    dark: {
+      gray: {
+        anchors: {
+          'surface-0': hsl(hue, 0.22, 0.08),
+          'surface-1': hsl(hue, 0.2, 0.105),
+          'surface-2': hsl(hue, 0.18, 0.13),
+          'surface-3': hsl(hue, 0.16, 0.15),
+          'text-primary': hsl(hue, 0.25, 0.945),
+          'text-secondary': hsl(hue, 0.14, 0.8),
+          'text-muted': hsl(hue, 0.1, 0.67),
+        },
+      },
+    },
+  })
+  palettes.set(theme, fresh)
+
+  return fresh
+}
+
+const speech = (line: `#${string}` | undefined, light = false, glow = false) => ({
   // Dark mode: light words on a dark bubble. Light mode: dark words on a pale one, like the bar.
   color: light ? ('#1f1f1f' as const) : ('#ffffff' as const),
+  // A color theme gives the bubble a soft glow of its color; it follows the bubble's outline.
+  // Light mode needs more of it to show at all on a pale page.
+  ...(glow && line !== undefined ? { shadow: { blur: 18, color: `${line}${light ? '99' : '80'}` as `#${string}` } } : {}),
   // The app's box under the words: the very same color as the bubble.
   backgroundColor: light ? paleOf(line) : shadeOf(line),
   fill: {
@@ -735,11 +1028,18 @@ const speech = (line: `#${string}` | undefined, light = false) => ({
   paddingRight: PAD.tail,
 })
 
-const themeOf = (now: Look, under: Under = 'tint', light = false): ThemeSetArgs | undefined => {
+const themeOf = (now: Look, under: Under = 'tint', claudeLight = false): ThemeSetArgs | undefined => {
   const isDark = now.retro || now.background === 'stars'
-  const line = LINES[now.bubble]
+  const line = LINES[now.theme]
   void under
-  const bubble = speech(line, light && !isDark)
+  const light = isLightLook(now, claudeLight)
+  const bubble = speech(line, light, true)
+  // Retro brings its own green screen; a color theme tints everything else.
+  const colors = now.retro ? GREEN : paletteOf(now.theme)?.theme
+  // A color theme's glass takes its color, in light and dark mode: retro keeps its own.
+  const frost = now.retro ? undefined : frostOf(now.theme, light)
+  // A dark scene or retro is always dark; Light and Dark pick their mode.
+  const scheme = isDark ? 'dark' : now.theme === 'light' || now.theme === 'dark' ? now.theme : undefined
   const sized = TEXT_SIZES[now.textSize]
   const style: ThemeStyle = {
     ...(now.retro
@@ -763,9 +1063,9 @@ const themeOf = (now: Look, under: Under = 'tint', light = false): ThemeSetArgs 
   const wanted: ThemeSetArgs = {
     ...(background === 'none'
       ? {}
-      : { backdrop: { scene: background, glass: { blur: now.blur ? 10 : 0, opacity: Math.max(now.retro ? 0.85 : 0.6, CALMS[now.calm]) } } }),
-    ...(isDark ? { overrideColorScheme: 'dark' as const } : {}),
-    ...(now.retro ? { colors: GREEN } : {}),
+      : { backdrop: { scene: background, glass: { blur: now.blur ? 10 : 0, opacity: Math.max(now.retro ? 0.85 : (frost?.opacity ?? 0.6), CALMS[now.calm]), ...(frost === undefined ? {} : { tint: frost.tint }) } } }),
+    ...(scheme === undefined ? {} : { overrideColorScheme: scheme }),
+    ...(colors === undefined ? {} : { colors }),
     ...(Object.keys(style).length > 0 ? { style } : {}),
     ...(ambience === undefined ? {} : { sound: { ambience } }),
   }
@@ -783,7 +1083,7 @@ let bubbleStatus = ''
 async function draw($: EngineInterface, now: Look) {
   const light = await read($, lightMode)
   const wanted = themeOf(now, 'tint', light)
-  const mark = JSON.stringify([light, now.background, now.background === 'mine' ? (picture?.made ?? 0) : 0, now.retro, now.blur, now.weather && now.sky, now.sound, now.volume, now.bubble, now.calm, now.textSize])
+  const mark = JSON.stringify([light, now.background, now.background === 'mine' ? (picture?.made ?? 0) : 0, now.retro, now.blur, now.weather && now.sky, now.sound, now.volume, now.theme, now.calm, now.textSize])
 
   if (mark === drawn) {
     return
@@ -795,12 +1095,14 @@ async function draw($: EngineInterface, now: Look) {
     // An app that refuses the sound or the style still gets the rest.
     const { sound: _sound, ...quiet } = wanted
     const { style: _style, ...plain } = quiet
+    // And one that refuses a theme's colors still gets its background.
+    const { colors: _colors, ...bare } = plain
 
     let refusal = ''
 
     const solid = wanted
 
-    for (const tried of [wanted, solid, quiet, plain]) {
+    for (const tried of [wanted, solid, quiet, plain, bare]) {
       try {
         const result = await $.theme.set(tried)
 
@@ -839,14 +1141,16 @@ async function loadLook($: EngineInterface, file: string): Promise<Look> {
   const held: any = JSON.parse(await $.fs.read(file))
   const flag = (key: Flag) => (typeof held?.[key] === 'boolean' ? (held[key] as boolean) : FIRST_LOOK[key])
   const flags = Object.fromEntries(FLAGS.map(key => [key, flag(key)])) as Record<Flag, boolean>
-  const isColor = (value: unknown) => value === 'off' || (typeof value === 'string' && LINES[value] !== undefined)
-  // Earlier versions kept a color for each side: either one carries over.
-  const chosen = [held?.bubble, held?.claudeLine !== 'off' ? held?.claudeLine : undefined, held?.youLine].find(isColor)
+  const isTheme = (value: unknown): value is Theme => typeof value === 'string' && (THEMES as string[]).includes(value)
+  // Earlier versions kept one color for the bubbles and the bar's edge, and before that
+  // one for each side: a color carries over as its theme, and gray or none as Match Claude.
+  const older = [held?.bubble, held?.claudeLine !== 'off' ? held?.claudeLine : undefined, held?.youLine]
+    .find(one => one === 'off' || one === 'gray' || (isTheme(one) && LINES[one] !== undefined))
 
   return {
     ...flags,
     volume: Object.keys(VOLUMES).includes(held?.volume) ? (held.volume as Volume) : FIRST_LOOK.volume,
-    bubble: typeof chosen === 'string' ? chosen : FIRST_LOOK.bubble,
+    theme: isTheme(held?.theme) ? held.theme : isTheme(older) ? older : FIRST_LOOK.theme,
     zoom: Object.keys(ZOOMS).includes(held?.zoom) ? (held.zoom as Look['zoom']) : FIRST_LOOK.zoom,
     calm: Object.keys(CALMS).includes(held?.calm) ? (held.calm as Look['calm']) : FIRST_LOOK.calm,
     textSize: Object.keys(TEXT_SIZES).includes(held?.textSize) ? (held.textSize as Look['textSize']) : FIRST_LOOK.textSize,
@@ -1115,7 +1419,7 @@ async function welcome($: EngineInterface) {
     if (await $.fs.exists(file)) {
       return
     }
-    await $.fs.write(file, JSON.stringify(FIRST_LOOK, null, 2) + '\n')
+    await $.fs.write(file, savedLook(FIRST_LOOK))
     $.ui.toast('Cozy Claude is on! Click Mods above the chat box to pick a background. For sound, click the speaker icon near the top of the chat window.')
   } catch {
     // Nothing to welcome with: the defaults still apply.
@@ -1130,11 +1434,15 @@ async function refreshLook($: EngineInterface) {
   }
 }
 
+// The file as saved: the Look, plus the older "bubble" color (a color theme's name, or
+// "off") for mods that read it, such as the note box, and Cozy copies from before themes.
+export const savedLook = (now: Look) => JSON.stringify({ ...now, bubble: LINES[now.theme] === undefined ? 'off' : now.theme }, null, 2) + '\n'
+
 async function changeLook($: EngineInterface, fn: (now: Look) => Look) {
   try {
     const file = await lookFile($)
     const now = fn(await loadLook($, file))
-    await $.fs.write(file, JSON.stringify(now, null, 2) + '\n')
+    await $.fs.write(file, savedLook(now))
     await showLook($, now)
   } catch (error) {
     $.ui.toast(`Could not switch that: ${why(error)}`)
@@ -1584,6 +1892,15 @@ export const register: Register = on => {
       // Another mod already uses /todo: the To-do tab still works.
     }
     try {
+      await $.command.register({
+        name: ARCHIVE_WORD,
+        description: 'Archive this chat now (typing archivesession on its own does the same)',
+        immediate: true,
+      })
+    } catch {
+      // Another mod already uses /archivesession: typing the word still works.
+    }
+    try {
       await $.tool.register({
         name: 'add_todos',
         description:
@@ -1599,12 +1916,52 @@ export const register: Register = on => {
     } catch {
       // No tools for mods here: the To-do tab still works.
     }
+    try {
+      await $.tool.register({
+        name: 'set_up_today',
+        description: SETUP_TOOL_ABOUT,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            slots: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 3,
+              description: 'The 1 to 3 things, in order. Replaces the current slots.',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string', description: 'Short, like "Guitar" or "Build"' },
+                  emoji: { type: 'string' },
+                  hint: { type: 'string', maxLength: 20, description: 'A tiny first step, at most 20 characters, like "10 min guitar"' },
+                },
+                required: ['name'],
+              },
+            },
+            anchor: { type: 'string', description: 'The morning habit. Empty removes it.' },
+            wake: { type: 'string', description: 'Wake-up time to aim for, like "7:30am". "none" removes it.' },
+            reward: { type: 'string', description: 'What they enjoy after the first step, like "games". Empty removes it.' },
+            reminders: { type: 'string', enum: ['off', 'gentle', 'nagbot'] },
+            today: { type: 'array', maxItems: 3, items: { type: 'string' }, description: "Today's tiny steps, one per slot in order. An empty string leaves that slot as it is." },
+            tomorrow: { type: 'array', maxItems: 3, items: { type: 'string' }, description: "Tomorrow's tiny steps, one per slot in order." },
+            calendar_link: { type: 'string', description: "A calendar's private iCal link the person pasted, to show their events in Today." },
+          },
+        },
+        isDeferred: false,
+        title: "Set up Today's three",
+      })
+    } catch {
+      // No tools for mods here: the bar's own buttons still work.
+    }
     // A reload starts this mod again, with every change applied.
     await update($, waiting, () => false)
+    // Claude's light or dark mode first, so the first drawing (refreshLook) matches it.
+    await checkMode($, false)
     await welcome($)
     await refreshPicture($)
     await refreshLook($)
     await refreshTodos($)
+    await refreshPlan($)
     await refreshLines($, 'notes')
     await refreshLines($, 'prompts')
     await refreshCommands($)
@@ -1614,14 +1971,19 @@ export const register: Register = on => {
     await findNewest($)
     // Picks up what other chats, or Claude, change in either file.
     $.clock.every(5000, () => refreshTodos($))
+    $.clock.every(5000, () => refreshPlan($))
+    $.clock.after(0, () => checkNudge($))
+    $.clock.every(60000, () => checkNudge($))
     $.clock.after(0, () => refreshCalendar($))
     $.clock.every(5 * 60000, () => refreshCalendar($))
     $.clock.every(60000, () => update($, minuteBeat, beat => beat + 1))
+    $.clock.every(2000, () => checkStrip($))
     $.clock.every(5000, () => refreshLines($, 'notes'))
     $.clock.every(5000, () => refreshLines($, 'prompts'))
     $.clock.every(5000, () => refreshCommands($))
     $.clock.every(5000, () => refreshLook($))
     $.clock.every(5000, () => refreshPicture($))
+    $.clock.every(MODE_EVERY, () => checkMode($))
     $.clock.after(0, () => checkWeather($))
     $.clock.every(WEATHER_EVERY, () => checkWeather($))
 
@@ -1648,7 +2010,89 @@ export const register: Register = on => {
       await addTodo($, one.trim().slice(0, 200))
     }
 
-    return { result: { added: tasks.length }, content: [{ type: 'text' as const, text: `Added ${tasks.length} to the To-do list.` }] }
+    // The app takes a mod tool's result as text (or blocks), never an object.
+    const told = `Added ${tasks.length} to the To-do list.`
+
+    return { result: told, content: [{ type: 'text' as const, text: told }] }
+  })
+
+  // Claude sets up or changes Today's three (the description above says how).
+  on('tool.run', { tool: 'mcp__cozy-claude__set_up_today' }, async ($, e) => {
+    const given = e as any
+    const problems: string[] = []
+    const isChange = ['slots', 'anchor', 'wake', 'reward', 'reminders', 'today', 'tomorrow'].some(key => given[key] !== undefined)
+
+    if (isChange) {
+      const isSaved = await changePlan($, (held, today) => {
+        const done = withSetup(held, given, today)
+        problems.splice(0, problems.length, ...done.problems)
+
+        return done.plan
+      })
+
+      if (!isSaved) {
+        problems.push("Today's three couldn't be saved. Ask the person to try again.")
+      }
+    }
+    if (typeof given.calendar_link === 'string' && given.calendar_link.trim() !== '') {
+      if (!(await addLink($, given.calendar_link))) {
+        problems.push(`calendar_link: ${await read($, calendarNote)}`)
+      }
+    }
+    await refreshPlan($)
+    const held = await read($, plan)
+    const today = dayOf(new Date(await $.clock.now()))
+    const calendar = await read($, day)
+    const links = await read($, calendarLinks)
+    const calendarStatus =
+      links.length > 0
+        ? `${links.length} calendar link${links.length === 1 ? '' : 's'} connected.`
+        : calendar.access === 'ok'
+          ? "The Mac calendar is connected: Today shows its events and finds free time between them."
+          : calendar.access === 'denied'
+            ? 'The Mac said no to calendar access. Either allow it (System Settings, Privacy & Security, Calendars, give Claude full access) or paste an iCal link.'
+            : 'No calendar connected (not a Mac, or not read yet). Offer to connect one with an iCal link.'
+    // Open the Today tab so the person sees what was set.
+    if (isChange && isSetUp(held)) {
+      $.clock.after(0, () => show($, 'today'))
+    }
+    const explain = isSetUp(held)
+      ? [
+          'What to explain, briefly and plainly (skip what they already know):',
+          "- It lives in the Today tab, in the bar above the message box, above their calendar. Each slot has a box for today's tiny step; they click ○ to check it off, or Change to pick another.",
+          '- The morning habit has its own ○ to check off.',
+          '- Streaks: after 2 days in a row a slot shows "2 days in a row". Missing a day never scolds; it just starts a fresh count.',
+          '- Free time: Today lists gaps of 30 minutes or more between calendar events, good moments for a step.',
+          held.reward === undefined ? '- The first step done gets a little cheer in the bar.' : `- After the first step, the bar says ${held.reward} is theirs.`,
+          held.nag === 'off'
+            ? '- Reminders are off.'
+            : `- Reminders (${held.nag}): the first time Claude opens each day, Today opens with the first step. After 7 PM, if tomorrow's three aren't picked, it opens on tomorrow.${held.nag === 'nagbot' ? ' Nagbot also checks in at 11 AM, 2 PM and 5 PM, a little firmer each time, until one step is done; then it leaves them be for the day.' : ''}`,
+          "- Plan tomorrow (top of the tab) switches to tomorrow's three. Settings there changes reminders, the morning habit and the wake-up time.",
+          '- They can ask you any time to change it, like "change Practice to Drawing" or "plan tomorrow with me".',
+        ].join('\n')
+      : "Not set up yet: ask the questions in this tool's description, then call it with slots and the rest."
+
+    // Open to-dos, so Claude can pick steps from them when asked to choose.
+    await refreshTodos($)
+    const open = inOrder(await read($, todos)).filter(one => !one.isDone).slice(0, 15)
+    const now = new Date(await $.clock.now())
+    const todoList =
+      open.length === 0
+        ? 'To-dos: none open.'
+        : `Open to-dos:\n${open.map(one => `- ${one.text}${one.due === undefined ? '' : ` (due ${dueLabel(one.due, now).label.toLowerCase()})`}`).join('\n')}`
+    // Today's events and free time, for Claude's planning and the morning email.
+    await refreshCalendar($)
+    const clock = await $.clock.now()
+    const events = daysOf(await read($, day), clock).today
+    const timed = events.filter(one => !one.allDay)
+    const free = freeTimes(events, clock, held.wake)
+    const dayList = [
+      `Today's events: ${events.length === 0 ? 'none' : [...events.filter(one => one.allDay).map(one => `${one.title} (all day)`), ...timed.map(one => `${clockOf(one.start)}–${clockOf(one.end)} ${one.title}`)].join('; ')}.`,
+      `Free time left today: ${free.length === 0 ? 'none of 30 minutes or more' : free.map(one => one.label).join(', ')}.`,
+    ].join('\n')
+    const told = [summaryOf(held, today), todoList, dayList, `Calendar: ${calendarStatus}`, ...(problems.length > 0 ? [`Problems: ${problems.join(' ')}`] : []), explain].join('\n\n')
+
+    return { result: told, content: [{ type: 'text' as const, text: told }] }
   })
 
   on('command.run', { command: OWN_COMMAND }, async $ => {
@@ -1658,6 +2102,18 @@ export const register: Register = on => {
     await show($, 'mods')
 
     return { text: 'Mods opened above the chat bar.' }
+  })
+
+  on('command.run', { command: ARCHIVE_WORD }, async $ => {
+    const why = await tryArchive($)
+
+    if (why === undefined) return { text: 'Archiving this session.' }
+    // The app kept it: Claude is asked, so the app can show its own Archive
+    // button. A moment later, since a command can't hand Claude a message
+    // while it is still running.
+    $.clock.after(0, () => void $.prompt.submit({ text: askClaude(why) }))
+
+    return { text: "The app didn't archive this session straight away, so Claude will." }
   })
 
   on('command.run', { command: 'todo' }, async ($, e) => {
@@ -1697,6 +2153,15 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    // Just "archivesession": the session is archived, Claude is not asked.
+    if (isArchiveAsk(e)) {
+      const why = await tryArchive($)
+
+      if (why === undefined) return { drop: 'Archiving this session.' }
+
+      return next({ ...e, context: [...(e.context ?? []), askClaude(why)] })
+    }
+
     isLive = true
     await close($)
     // A picture with just "background": it becomes your background, and
@@ -1829,7 +2294,7 @@ export const register: Register = on => {
             <Client
               key="strip"
               module="./tabs-client.tsx"
-              props={{ tabs, look: await barLook($), edge: LINES[now.bubble] ?? '#8a8f98', face: now.buddy, isWorking: e.props.isWorking, ...(upNext === undefined ? {} : { next: upNext }) }}
+              props={{ tabs, look: await barLook($), edge: LINES[now.theme] ?? '#8a8f98', face: now.buddy, isWorking: e.props.isWorking, ...(upNext === undefined ? {} : { next: upNext }) }}
               width={width}
               height={4}
             />
@@ -1853,6 +2318,9 @@ export const register: Register = on => {
 
     if (e.element === 'peek' && data?.show === true) {
       await changeLook($, held => ({ ...held, hidden: false }))
+    }
+    if (e.element === 'strip' && typeof data?.placed === 'boolean') {
+      await hearStrip($, data.placed)
     }
     if (e.element === 'strip' && data?.hide === true) {
       await close($)
@@ -1924,8 +2392,14 @@ export const register: Register = on => {
     const linkNote = await read($, calendarNote)
     const hidden = await read($, hiddenCalendars)
     const isCalendarsOpen = await read($, calendarsOpen)
+    const held = await read($, plan)
+    const shownDay = await read($, planDay)
+    const stepField = await read($, planField)
+    const isPlanSettings = await read($, planSettings)
     const clock = await $.clock.now()
-    const coming = now.today ? nextUp(calendar, clock) : undefined
+    const nextEvent = now.today ? nextUp(calendar, clock) : undefined
+    const firstUp = now.today ? firstStep(held, dayOf(new Date(clock))) : undefined
+    const coming = nextEvent ?? (firstUp === undefined ? undefined : { text: `First: ${firstUp.text}`, isSoon: false })
     const field = await read($, added)
     const noted = await read($, notes)
     const saved = await read($, prompts)
@@ -1991,20 +2465,29 @@ export const register: Register = on => {
         ))}
       </Box>
     )
-    const swatches = (key: 'bubble', who: string) => (
+    // The theme row: Match Claude, Light, Dark, then each color, with a line on what it does.
+    const themePicker = (
       <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
-        <Text size="footnote">{who}</Text>
-        {['off', ...Object.keys(LINES)].map(color => (
+        <Text size="footnote">Theme</Text>
+        {THEMES.map(one => (
           <Button
-            key={`${key}-${color}`}
-            variant={now[key] === color ? 'primary' : 'secondary'}
-            onPress={() => changeLook($, held => ({ ...held, [key]: color }))}
+            key={`theme-${one}`}
+            variant={now.theme === one ? 'primary' : 'secondary'}
+            onPress={() => changeLook($, held => ({ ...held, theme: one }))}
           >
-            {titled(color)}
+            {THEME_NAMES[one]}
           </Button>
         ))}
       </Box>
     )
+    const themeNote =
+      now.theme === 'auto'
+        ? "Claude's own colors, light or dark as Claude is set."
+        : now.theme === 'light' || now.theme === 'dark'
+          ? `Claude's own colors, always ${now.theme} in every chat.`
+          : now.retro
+            ? `Retro keeps its green screen: ${THEME_NAMES[now.theme].toLowerCase()} colors your messages and the bar.`
+            : `Claude's colors, the glass with the sidebar and top bar, your messages and the bar, all in ${THEME_NAMES[now.theme].toLowerCase()}. Light or dark follows Claude.`
     const lines = (which: Lines, items: Note[], onUse?: (text: string) => unknown) => (
       <Box flexDirection="column">
         {items.length === 0 && <Text dimColor>Nothing here yet.</Text>}
@@ -2119,9 +2602,10 @@ export const register: Register = on => {
 
     const isFloating = (await read($, floating)) > 0 && e.requestId !== NEW_SESSION
 
-    const edge = LINES[now.bubble] ?? 'promptBorder'
-    // The strip on the message box stands for the closed bar: nothing to draw here.
-    if (isFloating && open === 'none') {
+    const edge = LINES[now.theme] ?? 'promptBorder'
+    // The strip on the message box stands for the closed bar: nothing to draw here,
+    // but only once the strip has said it is really there.
+    if (isFloating && open === 'none' && (await read($, stripShown))) {
       return next(e)
     }
     const divider = <Box height={0.1} backgroundColor={edge} />
@@ -2131,9 +2615,175 @@ export const register: Register = on => {
         {stripArt}
         <Box flexDirection="column" gap={open === 'none' ? 0 : 1} borderStyle="round" borderColor={edge} backgroundColor={BAR_FILL} paddingX={1.5} paddingY={open === 'none' ? 0 : 0.5} overflow="hidden">
         {open === 'today' && (() => {
+          // Today's three: a tiny first step for Build, Make and Practice, the
+          // morning anchor, kind streaks, free time, and the reward.
+          const todayKey = dayOf(new Date(clock))
+          const isTomorrow = shownDay === 'tomorrow'
+          const planKey = isTomorrow ? tomorrowOf(todayKey) : todayKey
+          const picked = dayPlanOf(held, planKey)
+          const bumpField = () => update($, planField, n => n + 1)
+          const free = isTomorrow ? [] : freeTimes(daysOf(calendar, clock).today, clock, held.wake)
+          const first = firstStep(held, planKey)
+          // The desktop app draws every typing box at a fixed width, about 22
+          // letters, so every hint in the bar is kept that short.
+          const threeSection = !isSetUp(held) ? (
+            <>
+              <Text bold>Today's three</Text>
+              <Text size="footnote" dimColor>
+                Pick up to three things to make a little progress on each day, with one tiny step for each. Claude sets it up with you in a few questions.
+              </Text>
+              <Box flexDirection="row">
+                <Button key="plan-setup" variant="primary" onPress={() => askSetup($)}>
+                  Set up with Claude
+                </Button>
+              </Box>
+            </>
+          ) : (
+            <>
+              <Box flexDirection="row" gap={1} alignItems="center">
+                <Box flexGrow={1} flexShrink={1}>
+                  <Text bold>{isTomorrow ? "Tomorrow's three" : "Today's three"}</Text>
+                </Box>
+                <Button key="plan-day" plain dimColor onPress={() => update($, planDay, now => (now === 'today' ? 'tomorrow' : 'today'))}>
+                  {isTomorrow ? 'Back to today' : 'Plan tomorrow'}
+                </Button>
+                <Button key="plan-settings" plain dimColor label="Today's three settings" onPress={() => update($, planSettings, isOpen => !isOpen)}>
+                  {isPlanSettings ? '▾ Settings' : '▸ Settings'}
+                </Button>
+              </Box>
+              {isPlanSettings && (
+                <>
+                  <Box flexDirection="row" gap={1} alignItems="center">
+                    <Box flexGrow={1} flexShrink={1}>
+                      <Text size="footnote" dimColor>Reminders: Gentle says hello each morning and reminds you about tomorrow at night. Nagbot also checks in at 11, 2 and 5 until a step is done.</Text>
+                    </Box>
+                    {NAGS.map(([nag, label]) => (
+                      <Button key={`plan-nag-${nag}`} variant={held.nag === nag ? 'primary' : 'secondary'} onPress={() => changePlan($, now => ({ ...now, nag }))}>
+                        {label}
+                      </Button>
+                    ))}
+                  </Box>
+                  <Box flexDirection="row" gap={1} alignItems="center">
+                    <Box flexGrow={1} flexShrink={1}>
+                      <Text size="footnote" dimColor>Change your three, reward or anything else by asking Claude.</Text>
+                    </Box>
+                    <Button key="plan-redo" onPress={() => askSetup($)}>
+                      Ask Claude
+                    </Button>
+                  </Box>
+                  <Input
+                    key={`plan-anchor-${stepField}`}
+                    label="Morning anchor"
+                    placeholder="Type a new one"
+                    submitLabel="save"
+                    onSubmit={async value => {
+                      if (await changePlan($, now => ({ ...now, anchor: value.trim().slice(0, 80) }))) {
+                        await bumpField()
+                      }
+                    }}
+                  />
+                  <Input
+                    key={`plan-wake-${stepField}`}
+                    label="Wake-up time"
+                    placeholder={held.wake === undefined ? 'Like 8:00 or 7:30am' : `${wakeLabel(held.wake)}, or "none"`}
+                    submitLabel="save"
+                    onSubmit={async value => {
+                      const typed = value.trim().toLowerCase()
+                      const wake = wakeFrom(typed)
+
+                      if (typed !== 'none' && typed !== '' && wake === undefined) {
+                        $.ui.toast('Try a time like 8:00 or 7:30am.')
+
+                        return
+                      }
+                      if (await changePlan($, ({ wake: _, ...now }) => (wake === undefined ? now : { ...now, wake }))) {
+                        await bumpField()
+                      }
+                    }}
+                  />
+                </>
+              )}
+              {held.anchor !== '' && (
+                <Box key="plan-anchor-row" flexDirection="row" gap={1} alignItems="center">
+                  <Button key="plan-anchor-check" plain dimColor={picked.anchor === true} label={`Morning: ${held.anchor}`} onPress={() => changePlan($, now => withAnchor(now, planKey, picked.anchor !== true))}>
+                    {picked.anchor === true ? '✓' : '○'}
+                  </Button>
+                  <Box flexGrow={1} flexShrink={1}>
+                    <Text dimColor={picked.anchor === true}>{`Morning: ${held.anchor}`}</Text>
+                  </Box>
+                  {held.wake !== undefined && <Text size="footnote" dimColor>{`up by ${wakeLabel(held.wake)}`}</Text>}
+                </Box>
+              )}
+              {slotsOf(held).map(({ slot, name, hint, emoji }) => {
+                const step = picked.steps[slot]
+                const streak = streakLabel(streakOf(held, slot, todayKey))
+
+                if (step === undefined) {
+                  return (
+                    <Input
+                      key={`plan-${slot}-${planKey}-${stepField}`}
+                      label={`${emoji} ${name}`.trim()}
+                      placeholder={hint}
+                      submitLabel="set"
+                      onSubmit={async value => {
+                        if (value.trim() !== '' && (await changePlan($, now => withStep(now, planKey, slot as Slot, value)))) {
+                          await bumpField()
+                        }
+                      }}
+                    />
+                  )
+                }
+                const isFirst = !isTomorrow && first?.slot === slot
+
+                return (
+                  <Box key={`plan-row-${slot}`} flexDirection="row" gap={1} alignItems="center">
+                    <Button
+                      key={`plan-check-${slot}`}
+                      plain
+                      dimColor={step.isDone}
+                      label={`${step.isDone ? 'Undo' : 'Done'}: ${step.text}`}
+                      onPress={() => changePlan($, now => withDone(now, planKey, slot as Slot, !step.isDone))}
+                    >
+                      {step.isDone ? '✓' : '○'}
+                    </Button>
+                    <Box flexGrow={1} flexShrink={1}>
+                      <Text dimColor={step.isDone} strikethrough={step.isDone} bold={isFirst}>
+                        {`${emoji} ${name}: ${step.text}`.trim()}
+                      </Text>
+                    </Box>
+                    {streak !== undefined && (
+                      <Text key={`plan-streak-${slot}`} size="footnote" color="success">
+                        {streak}
+                      </Text>
+                    )}
+                    <Button key={`plan-change-${slot}`} plain dimColor onPress={() => changePlan($, now => withStep(now, planKey, slot as Slot, ''))}>
+                      Change
+                    </Button>
+                  </Box>
+                )
+              })}
+              {!isTomorrow && free.length > 0 && (
+                <Text key="plan-free" size="footnote" dimColor>
+                  {`Free time: ${free.map(one => one.label).join(' · ')}`}
+                </Text>
+              )}
+              {!isTomorrow && Object.keys(picked.steps).length > 0 && (anyDone(held, todayKey) || held.reward !== undefined) && (
+                <Text key="plan-reward" size="footnote" dimColor={!anyDone(held, todayKey)} color={anyDone(held, todayKey) ? 'success' : undefined}>
+                  {anyDone(held, todayKey)
+                    ? first === undefined
+                      ? 'All done today. Great day! 🌟'
+                      : held.reward === undefined
+                        ? 'First thing done. Nice start! 🌱'
+                        : `First thing done. Time for ${held.reward} 🎉`
+                    : `After your first step: ${held.reward} 🎉`}
+                </Text>
+              )}
+            </>
+          )
           // Calendar links, for any computer: listed by site, never in full.
+          // No box of its own either, so its typing box gets the full width.
           const linksSection = (
-            <Box flexDirection="column">
+            <>
               <Text dimColor size="footnote">Calendar links</Text>
               {links.map((link, i) => (
                 <Box key={`link-row-${i}`} flexDirection="row" gap={1} alignItems="center">
@@ -2147,7 +2797,7 @@ export const register: Register = on => {
               ))}
               <Input
                 key={`calendar-link-${lineField}`}
-                placeholder="Paste a calendar's private iCal link (Google, Outlook or iCloud)"
+                placeholder="Paste an iCal link"
                 submitLabel="add"
                 onSubmit={async value => {
                   if (value.trim() !== '' && (await addLink($, value))) {
@@ -2163,7 +2813,7 @@ export const register: Register = on => {
               <Text dimColor size="footnote">
                 Google: Settings, your calendar, "Secret address in iCal format". Outlook: Settings, Calendar, Shared calendars, Publish, ICS link. iCloud: share the calendar as Public.
               </Text>
-            </Box>
+            </>
           )
           // The Mac's calendars, each on or off. Only on a Mac that let us look:
           // on Windows the list is empty and none of this is drawn.
@@ -2196,6 +2846,7 @@ export const register: Register = on => {
           if (calendar.access === 'none' && links.length === 0) {
             return (
               <Box flexDirection="column" gap={1}>
+                {threeSection}
                 <Text dimColor>Add your calendar: paste its private link below, and Today shows what's next.</Text>
                 {linksSection}
               </Box>
@@ -2204,6 +2855,7 @@ export const register: Register = on => {
           if (calendar.access === 'denied' && links.length === 0) {
             return (
               <Box flexDirection="column" gap={1}>
+                {threeSection}
                 <Text>Cozy Claude can't see your Mac's calendar yet.</Text>
                 <Text dimColor size="footnote">Open System Settings, then Privacy & Security, then Calendars, and give Claude full access. Then click Try again. Or paste a calendar link below.</Text>
                 <Button key="calendar-retry" onPress={() => refreshCalendar($)}>
@@ -2221,6 +2873,7 @@ export const register: Register = on => {
 
           return (
             <Box flexDirection="column" gap={1}>
+              {threeSection}
               <Text dimColor size="footnote">
                 {new Date(clock).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
                 {allDay.length > 0 ? `: ${allDay.map(one => one.title).join(', ')}` : ''}
@@ -2319,7 +2972,7 @@ export const register: Register = on => {
             {/* The box gets the whole width, like the Notes box: squeezed into a row, its hint was cut off. */}
             <Input
               key={`new-${field}`}
-              placeholder='Add a task, like "essay friday"'
+              placeholder='Like "essay friday"'
               submitLabel="add"
               autoFocus
               onSubmit={async value => {
@@ -2342,7 +2995,7 @@ export const register: Register = on => {
         {open === 'prompts' && (
           <Box flexDirection="column" gap={1}>
             {lines('prompts', saved, text => usePrompt($, text))}
-            {adder('prompts', 'Save a prompt you use a lot')}
+            {adder('prompts', 'Save a prompt')}
           </Box>
         )}
         {open === 'commands' && (
@@ -2452,7 +3105,7 @@ export const register: Register = on => {
                     <Box flexGrow={1} flexShrink={1}>
                       <Input
                         key={`place-${now.place}`}
-                        placeholder={now.place === '' ? 'Your city, like Portland, OR (blank: a guess from your internet)' : `Weather for ${now.place}`}
+                        placeholder={now.place === '' ? 'City, like Portland' : `Weather: ${now.place}`}
                         submitLabel="set"
                         onSubmit={async value => {
                           await changeLook($, held => ({ ...held, place: value.trim().slice(0, 80) }))
@@ -2508,8 +3161,9 @@ export const register: Register = on => {
             )}
             {shownPage === 'chat' && (
               <Box flexDirection="column" gap={1}>
-                {swatches('bubble', 'Your messages and bar edge')}
-                {bubbleStatus !== '' && heading(bubbleStatus)}
+                {themePicker}
+                {heading(themeNote)}
+                {bubbleStatus !== '' && bubbleStatus !== 'Bubbles: on' && heading(bubbleStatus)}
                 {rowsOf(chat.filter(one => one.id !== 'done'))}
               </Box>
             )}

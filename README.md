@@ -8,7 +8,7 @@ Makes Claude Code cozy: pixel-art backgrounds that match your real weather, a li
 
 ## Install (1 minute, no GitHub account needed)
 
-The current version is **1.0**. Please use it: version 1.1 is still being worked on.
+The current version is **1.2**.
 
 1. **[Click here to download Cozy Claude](https://github.com/barleybeans/cozy-claude/releases/latest/download/cozy-claude.plugin)**. If your browser asks, click **Keep**.
 2. Open the Claude desktop app. Click **Plugins** on the left side, then **Add**, then **Upload plugin**.
@@ -31,7 +31,7 @@ Or from a shell:
 claude plugin install cozy-claude --marketplace barleybeans/cozy-claude
 ```
 
-Installed this way, it updates itself when a new version comes out.
+Installed this way, it can update itself, but you have to turn that on first ([how](#update-to-a-new-version)).
 </details>
 
 That's it. Look for the **Today · To-do · Prompts · Notes · Commands · Mods** bar above your message box. Don't see it? Start a new chat. A chat that was already open may not show it until you quit Claude and open it again.
@@ -64,6 +64,7 @@ You need the Claude desktop app (or Claude Code) signed in to your own Claude ac
 
 **The bar above your message box**
 - **Today:** your calendar in the bar. The bar shows what's next, like "Biology in 25 min", and the tab lists today's events and what's due. Works on any computer: paste your calendar's private link (Google, Outlook or iCloud). On a Mac it also reads the Calendar app by itself. Your events and links stay on your computer
+- **Today's three:** at the top of Today. Pick up to three things you want to make a little progress on each day (a project, a skill, a hobby), with one tiny step for each, like "10 min guitar". Add a morning habit, a wake-up time and a reward if you want. Kind streaks ("3 days in a row"), free time between your events, and gentle reminders you can turn off. Claude sets it all up with you in the chat
 - **To-do** with due dates: type "essay friday" or "quiz tomorrow", and the soonest tasks go to the top
 - **Prompts:** one-click prompts you use a lot, like "Quiz me on this"
 - **Notes:** a scratchpad that's the same in every chat
@@ -79,7 +80,8 @@ You need the Claude desktop app (or Claude Code) signed in to your own Claude ac
 - **Bigger text:** Larger or Largest text in the chat
 
 **Chat extras**
-- Your messages in a speech bubble with a thin colored outline
+- **Themes:** Match Claude, Light, Dark, or a color: Orange, Red, Pink, Purple, Blue or Green. A color theme tints Claude's whole chat in that color (the page, panels, menus, buttons and links, the glass over your background, which the sidebar and top bar show too), outlines your message bubbles with a soft glow, and colors the bar. Light or dark still follows Claude's setting
+- Your messages in a speech bubble with a thin outline
 - An **Answer** line that marks where Claude's final answer starts, with a button that reads just that part aloud
 - **Retro mode:** green computer text that types itself out
 
@@ -88,7 +90,7 @@ You need the Claude desktop app (or Claude Code) signed in to your own Claude ac
 **Open the menu:** click **Mods** in the bar above your message box. It has five pages:
 - **Look:** pick a background, turn weather matching on or off, or type your city
 - **Sound:** turn sounds on or off and pick Quiet, Medium or Loud
-- **Chat:** pick a color for your messages' outline and the bar's edge, and turn the Answer line on or off
+- **Chat:** pick a theme, and turn the Answer line on or off
 - **Eyes:** a calmer background behind the chat, and text size
 - **Tabs & extras:** show or hide tabs, the critter and retro mode
 
@@ -100,6 +102,11 @@ You need the Claude desktop app (or Claude Code) signed in to your own Claude ac
 **Add a to-do:** click **To-do**, type a task, and press Enter. Add a day to give it a due date: "essay friday", "quiz tomorrow", "lab 1/15". You can also ask Claude: "add these as to-dos".
 
 **Get help with a to-do:** click **Ask Claude** next to it. Claude gets the task and the rest of today's schedule, and plans it in small steps around your free time.
+
+**Set up Today's three:** click **Today**, then **Set up with Claude**. A message appears in your chat box: press Enter. Claude asks a few quick questions (what you want to work on, a morning habit, a reward, how much reminding you'd like), sets it all up, and explains how it works. To change it later, just ask Claude, like "change Guitar to Drawing" or "plan tomorrow with me".
+- Each day, type one tiny step in each box and click ○ when it's done. **Plan tomorrow** lets you pick tomorrow's in the evening.
+- **Reminders** (in **Settings** at the top of Today's three): **Gentle** opens Today the first time you open Claude each day, and reminds you in the evening if tomorrow isn't picked. **Nagbot** also checks in at 11 AM, 2 PM and 5 PM, a little firmer each time, until you've done one step. **Off** is quiet.
+- **Morning email (optional):** if you've connected Gmail to Claude, Claude can also set up a short email each morning with your three, your calendar and your free time. It's a scheduled task in the Claude app, so it only runs while Claude is open and your computer is awake.
 
 **See your calendar:** click **Today**.
 - **Any computer (Windows too):** paste your calendar's private link into the box at the bottom of **Today** and press Enter. Where to find it:
@@ -138,6 +145,28 @@ Or paste a picture into the message box, type `background`, and press Enter.
 - When you make a background from a picture, the picture goes to Claude once so it can choose sounds and animations. That uses a little of your own Claude usage. The pixel art itself is made on your computer.
 - Calendar events are read on your computer. They're only sent to Claude if you click **Ask Claude** on the Today tab: that puts up to 8 event titles and times in your message box, and they go to Claude only when you press Enter. No accounts, no tracking, nothing for the mod's maker to see.
 - Your to-dos, notes, settings and background picture stay on your own computer.
+
+## Update to a new version
+
+Cozy Claude doesn't update by itself unless you set it up to. See what's new on the [Releases page](https://github.com/barleybeans/cozy-claude/releases).
+
+**Installed from the download (Claude desktop app):** the copy you uploaded stays the same until you upload a new one.
+1. **[Download the newest version](https://github.com/barleybeans/cozy-claude/releases/latest/download/cozy-claude.plugin)**. Same link as before.
+2. In the Claude desktop app, click **Plugins** on the left side, find **cozy-claude**, and remove it.
+3. Click **Add**, then **Upload plugin**, and pick the new **cozy-claude.plugin** from your **Downloads** folder.
+4. Start a new chat.
+
+Your to-dos, notes and settings stay put.
+
+**Installed in a terminal:** update any time from a shell:
+
+```bash
+claude plugin update cozy-claude
+```
+
+Then start a new chat, or type `/reload-plugins`.
+
+To get new versions by themselves, turn on auto-update once: type `/plugin` at the Claude prompt, open the **Marketplaces** tab, pick **cozy-claude**, and turn on auto-update. A new version then arrives within a few minutes after you start Claude. A chat that was already open shows it after `/reload-plugins`.
 
 ## Remove it
 

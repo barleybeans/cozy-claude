@@ -4,11 +4,13 @@ import type { On } from 'claude-code'
 import { buddy } from './buddy.ts'
 import { SCENES } from './scenes.ts'
 import { STRIPS } from './strips.ts'
-import { dress, fingerprint, inOrder, outlineOf, paleOf, shadeOf, skyFor, spoken, stepped } from './register.tsx'
+import { BAR_LOOKS, barLookFor, DEEP_GLASS, dress, fingerprint, frostOf, inOrder, LIGHT_FROST, LINES, MODE_EVERY, outlineOf, paleOf, paletteOf, SETUP_PROMPT, shadeOf, skyFor, spoken, stepped, THEMES } from './register.tsx'
+import { checkColors } from './make-colors.js'
 import { dayOf, dueLabel, dueOf } from './dates.ts'
 import { ambienceFor, mixFor } from './sounds.ts'
 import { pin, recentOf, unpin, used } from './commands.ts'
 import { dayFrom, eventsFromIcs, linkLabel, linkOf, untilLabel } from './calendar.ts'
+import { FIRST_PLAN, freeTimes, nudgeFor, planFrom, slotsFrom, streakLabel, streakOf, wakeFrom, withDone, withNudged, withSetup, withStep } from './plan.ts'
 import { drawPicture, flatten, fromBase64, isPictureAsk, namedPicture, readBmp, seenFrom, zoomed } from './picture.ts'
 import { buddyFrame, peekFrame } from './pixels.ts'
 import { boxOf } from './tabs-client.tsx'
@@ -40,6 +42,7 @@ const world = (on: On, start?: string, isStuck = false) => {
     'cozy-claude-commands.json': { version: 0 },
     'cozy-claude-calendars.json': { version: 0 },
     'cozy-claude-hidden-calendars.json': { version: 0 },
+    'cozy-claude-today.json': { version: 0 },
   }
   const extraOf = (path: string) => extra[path.split('/').at(-1) ?? '']
   const store: Record<string, unknown> = {}
@@ -74,12 +77,16 @@ const world = (on: On, start?: string, isStuck = false) => {
   const chooser = { picked: '', pixels: '', ran: [] as string[] }
   // What the Mac's calendar script answers (calendar.ts).
   const calendar = { stdout: '{"access":"ok","events":[]}', isMac: true, ics: '' }
+  // Claude's own light or dark setting, as its config.json holds it (no file: Claude
+  // isn't installed), the Mac's appearance, and a save caught half written.
+  const mode: { app?: 'light' | 'dark' | 'system'; mac: 'Dark' | 'Light'; isHalfSaved: boolean } = { mac: 'Dark', isHalfSaved: false }
+  const isAppConfig = (path: string) => path.endsWith('/Claude/config.json')
   const pictureOf = (path: string) => pictures[path.split('/').at(-1) ?? '']
   on('fs.exists', (_, e) => ({
-    value: pictureOf(e.path) !== undefined || (extraOf(e.path) ?? (e.path.endsWith('cozy-claude.json') ? look : file)).text !== undefined,
+    value: isAppConfig(e.path) ? mode.app !== undefined && e.path.startsWith('/home/me/Library/') : pictureOf(e.path) !== undefined || (extraOf(e.path) ?? (e.path.endsWith('cozy-claude.json') ? look : file)).text !== undefined,
   }))
   on('fs.read', (_, e) => ({
-    value: pictureOf(e.path) !== undefined ? ({ base64: pictureOf(e.path) } as any) : extraOf(e.path) !== undefined ? (extraOf(e.path)?.text ?? '') : e.path.endsWith('cozy-claude.json') ? (look.text ?? '') : e.path.endsWith('plugin.json') ? '{"description":"Gentle snow"}' : (file.text ?? ''),
+    value: isAppConfig(e.path) ? (mode.isHalfSaved ? '{"userTh' : JSON.stringify({ locale: 'en-US', userThemeMode: mode.app })) : pictureOf(e.path) !== undefined ? ({ base64: pictureOf(e.path) } as any) : extraOf(e.path) !== undefined ? (extraOf(e.path)?.text ?? '') : e.path.endsWith('cozy-claude.json') ? (look.text ?? '') : e.path.endsWith('plugin.json') ? '{"description":"Gentle snow"}' : (file.text ?? ''),
   }))
   on('fs.stat', (_, e) => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false, version: (extraOf(e.path) ?? file).version } }) as any)
   on('fs.write', (_, e) => {
@@ -101,6 +108,9 @@ const world = (on: On, start?: string, isStuck = false) => {
   })
   on('process.hookEnv' as any, () => ({ value: { CLAUDE_PID: '7' } }) as any)
   on('process.run', (_, e: any) => {
+    if (e.argv[0] === '/usr/bin/defaults') {
+      return { value: mode.mac === 'Dark' ? { exitCode: 0, stdout: 'Dark\n', stderr: '' } : { exitCode: 1, stdout: '', stderr: 'The domain/default pair of (kCFPreferencesAnyApplication, AppleInterfaceStyle) does not exist' } } as any
+    }
     if (isStuck) return new Promise<any>(() => {})
     const [program, , verb, id] = e.argv
     if (program === '/usr/bin/osascript' && e.argv[1] === '-l') {
@@ -158,7 +168,7 @@ const world = (on: On, start?: string, isStuck = false) => {
   })
   on('ui.toast', () => ({ value: undefined }) as any)
 
-  return { calendar, chooser, clock, sky, messages, themes, look, file, extra, store, played, spoke, enabled, filled, saved: () => JSON.parse(file.text ?? '[]') }
+  return { calendar, chooser, clock, mode, sky, messages, themes, look, file, extra, store, played, spoke, enabled, filled, saved: () => JSON.parse(file.text ?? '[]') }
 }
 
 test('starts as two closed tabs, one open at a time', async ($, on) => {
@@ -680,11 +690,15 @@ test('bubble colors and background sounds reach the theme: an outline on your me
   const bar = await $.ui.mount(BAR)
   await bar.press({ key: 'tab-mods' })
   await bar.press({ key: 'page-chat' })
-  await bar.press({ key: 'bubble-blue' })
+  expect([last().colors, last().style.UserMessage.shadow]).toEqual([undefined, undefined])
+  await bar.press({ key: 'theme-blue' })
   expect(edge(last().style.UserMessage) !== grayEdge).toBe(true)
   expect(band(last().style.UserMessage) !== gray).toBe(true)
   expect(last().style.AssistantMessage).toBe(undefined)
   expect(JSON.stringify(await bar.drawn()).includes('#4a90e2')).toBe(true)
+  // A color theme tints the whole app and gives your bubbles a soft glow of its color.
+  expect(last().colors.label).toBe('Cozy Blue')
+  expect(last().style.UserMessage.shadow.color.startsWith('#4a90e2')).toBe(true)
   await bar.press({ key: 'page-sound' })
   await bar.press({ key: 'volume-loud' })
   expect(last().sound.ambience.layers[0].gain > quiet).toBe(true)
@@ -692,9 +706,75 @@ test('bubble colors and background sounds reach the theme: an outline on your me
   expect(last().sound).toBe(undefined)
   await bar.press({ key: 'page-chat' })
   await bar.press({ key: 'page-chat' })
-  await bar.press({ key: 'bubble-off' })
+  await bar.press({ key: 'theme-auto' })
   expect(band(last().style.UserMessage)).toBe(gray)
   expect(edge(last().style.UserMessage)).toBe(grayEdge)
+  expect([last().colors, last().style.UserMessage.shadow]).toEqual([undefined, undefined])
+  await bar.unmount()
+})
+
+test("the bar follows Claude's light or dark mode, and a change reaches it within seconds", async ($, on) => {
+  const { clock, mode, themes } = world(on)
+  // A chat starts out dark, as it was left. Claude is in light mode on a Mac in dark
+  // mode: Claude's own setting wins, from the first drawing.
+  mode.app = 'light'
+  await started($, on)
+  const bar = await $.ui.mount(BAR)
+  const shown = async () => {
+    const tree = JSON.stringify(await bar.drawn())
+    const fill = (look: { fill: string }) => tree.includes(`"backgroundColor":"${look.fill}"`)
+    return fill(BAR_LOOKS.light) ? 'light' : fill(BAR_LOOKS.dark) ? 'dark' : 'none'
+  }
+  const bubble = () => themes.filter(t => t !== 'clear').at(-1).style.UserMessage.color
+  expect(['first drawing', await shown(), bubble()]).toEqual(['first drawing', 'light', '#1f1f1f'])
+  // Switched to dark in Claude's settings: no reload, and nothing else has to happen.
+  mode.app = 'dark'
+  await clock.advance(MODE_EVERY)
+  expect(['to dark', await shown(), bubble()]).toEqual(['to dark', 'dark', '#ffffff'])
+  // "Match system" follows the Mac.
+  mode.app = 'system'
+  mode.mac = 'Light'
+  await clock.advance(MODE_EVERY)
+  expect(['system, Mac light', await shown()]).toEqual(['system, Mac light', 'light'])
+  mode.mac = 'Dark'
+  await clock.advance(MODE_EVERY)
+  expect(['system, Mac dark', await shown()]).toEqual(['system, Mac dark', 'dark'])
+  // A save caught half written keeps what shows, and never falls back to the Mac's mode.
+  mode.app = 'light'
+  await clock.advance(MODE_EVERY)
+  mode.isHalfSaved = true
+  await clock.advance(MODE_EVERY)
+  expect(['half saved', await shown()]).toEqual(['half saved', 'light'])
+  await bar.unmount()
+})
+
+test("a color theme's frost tints the glass, sidebar and top bar in light and dark mode", async ($, on) => {
+  // Each color gets a pale frost for light mode and a deep one for dark, both its own hue.
+  const bright = (hex: string) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0) / 3
+  for (const theme of THEMES) {
+    const [pale, deep] = [frostOf(theme, true), frostOf(theme, false)]
+    if (LINES[theme] === undefined) {
+      expect([theme, pale, deep]).toEqual([theme, undefined, undefined])
+      continue
+    }
+    expect([theme, pale?.opacity, deep?.opacity, bright(pale?.tint ?? '') > 200, bright(deep?.tint ?? '#ffffff') < 50]).toEqual([theme, LIGHT_FROST, DEEP_GLASS, true, true])
+  }
+  // Orange's frost is warm: more red than blue, in both modes.
+  const warm = (hex = '') => parseInt(hex.slice(1, 3), 16) > parseInt(hex.slice(5, 7), 16) + 20
+  expect([warm(frostOf('orange', true)?.tint), warm(frostOf('orange', false)?.tint)]).toEqual([true, true])
+  // In the app: Claude in light mode with Orange on gets the pale frost; Match Claude and
+  // retro keep their own glass.
+  const { mode, themes, look } = world(on)
+  mode.app = 'light'
+  look.text = '{"background":"winter","weather":false,"theme":"orange"}'
+  await started($, on)
+  const last = () => themes.filter(t => t !== 'clear').at(-1)
+  expect([last().backdrop.glass.tint, last().backdrop.glass.opacity]).toEqual([frostOf('orange', true)?.tint, LIGHT_FROST])
+  const bar = await $.ui.mount(BAR)
+  await bar.press({ key: 'tab-mods' })
+  await bar.press({ key: 'page-chat' })
+  await bar.press({ key: 'theme-auto' })
+  expect([last().backdrop.glass.tint, last().backdrop.glass.opacity]).toEqual([undefined, 0.6])
   await bar.unmount()
 })
 
@@ -718,9 +798,78 @@ test('scrolling a long tab never closes it', async ($, on) => {
   await clock.advance(300)
   expect((await ui.find({ key: 'page-chat' })) !== undefined).toBe(true)
   await ui.press({ key: 'page-chat' })
-  expect((await ui.find({ key: 'bubble-blue' })) !== undefined).toBe(true)
+  expect((await ui.find({ key: 'theme-blue' })) !== undefined).toBe(true)
   expect(await ui.find({ key: 'background-rain' })).toBe(undefined)
   await ui.unmount()
+})
+
+test('every color theme makes a whole palette, light and dark, that Desktop paints', () => {
+  const colored = THEMES.filter(one => LINES[one] !== undefined)
+  expect(colored.length).toBe(6)
+  for (const one of colored) {
+    const made = paletteOf(one)
+    expect([one, made?.problems.filter(line => line.startsWith("Desktop won't paint"))]).toEqual([one, []])
+    // Every name is one Desktop knows; contrast notes under the design system's own bar still paint.
+    expect([one, checkColors(made?.theme).filter(line => !/ is [\d.]+:1 in (light|dark) mode/.test(line))]).toEqual([one, []])
+    // Words come first: no note about the text colors themselves.
+    expect([one, made?.problems.filter(line => /^text-(primary|secondary|muted) /.test(line))]).toEqual([one, []])
+    expect([one, made?.theme.inputs.light !== undefined, made?.theme.inputs.dark !== undefined]).toEqual([one, true, true])
+  }
+  expect([paletteOf('auto'), paletteOf('light'), paletteOf('dark')]).toEqual([undefined, undefined, undefined])
+  // The bar takes a little of the color, and its words still read on it.
+  expect(barLookFor('orange', false).fill !== BAR_LOOKS.dark.fill).toBe(true)
+  expect(barLookFor('auto', true)).toEqual(BAR_LOOKS.light)
+})
+
+test("Light and Dark set the chat's mode whatever Claude is set to, and the bar follows", async ($, on) => {
+  const { mode, themes, look } = world(on)
+  mode.app = 'dark'
+  look.text = '{"background":"rain","weather":false}'
+  await started($, on)
+  const last = () => themes.filter(t => t !== 'clear').at(-1)
+  const bar = await $.ui.mount(BAR)
+  const shown = async () => {
+    const tree = JSON.stringify(await bar.drawn())
+    return tree.includes(`"backgroundColor":"${BAR_LOOKS.light.fill}"`) ? 'light' : tree.includes(`"backgroundColor":"${BAR_LOOKS.dark.fill}"`) ? 'dark' : 'tinted'
+  }
+  expect(['match', last().overrideColorScheme, await shown()]).toEqual(['match', undefined, 'dark'])
+  await bar.press({ key: 'tab-mods' })
+  await bar.press({ key: 'page-chat' })
+  await bar.press({ key: 'theme-light' })
+  expect(['light', last().overrideColorScheme, await shown(), last().style.UserMessage.color, last().colors]).toEqual(['light', 'light', 'light', '#1f1f1f', undefined])
+  await bar.press({ key: 'theme-dark' })
+  expect(['dark', last().overrideColorScheme, await shown(), last().style.UserMessage.color]).toEqual(['dark', 'dark', 'dark', '#ffffff'])
+  expect(['dark glass', last().backdrop.glass.opacity, last().backdrop.glass.tint]).toEqual(['dark glass', 0.6, undefined])
+  // A color theme leaves the mode to Claude and tints the bar. Its glass, which the
+  // sidebar and top bar show too, takes a deep shade of its color in dark mode.
+  await bar.press({ key: 'theme-orange' })
+  expect(['orange', last().overrideColorScheme, await shown(), last().colors.label]).toEqual(['orange', undefined, 'tinted', 'Cozy Orange'])
+  expect(['orange glass', last().backdrop.glass.opacity, last().backdrop.glass.tint]).toEqual(['orange glass', DEEP_GLASS, frostOf('orange', false)?.tint])
+  // Calm still wins when it is more solid.
+  await bar.press({ key: 'page-eyes' })
+  await bar.press({ key: 'eyes-calm-calm' })
+  expect(last().backdrop.glass.opacity).toBe(0.88)
+  await bar.press({ key: 'page-chat' })
+  // Kept in the file, so every chat and the next one follows, with the older color
+  // name beside it for mods that read it, like the note box.
+  expect([JSON.parse(look.text ?? '{}').theme, JSON.parse(look.text ?? '{}').bubble]).toEqual(['orange', 'orange'])
+  await bar.press({ key: 'theme-light' })
+  expect([JSON.parse(look.text ?? '{}').theme, JSON.parse(look.text ?? '{}').bubble]).toEqual(['light', 'off'])
+  await bar.unmount()
+})
+
+test('an old bubble color carries over as its theme, and gray as Match Claude', async ($, on) => {
+  const { themes, look } = world(on)
+  look.text = '{"background":"rain","weather":false,"bubble":"pink"}'
+  await started($, on)
+  expect(themes.filter(t => t !== 'clear').at(-1).colors.label).toBe('Cozy Pink')
+})
+
+test('an old gray bubble becomes Match Claude, with no colors of its own', async ($, on) => {
+  const { themes, look } = world(on)
+  look.text = '{"background":"rain","weather":false,"bubble":"gray"}'
+  await started($, on)
+  expect(themes.filter(t => t !== 'clear').at(-1).colors).toBe(undefined)
 })
 
 test('an older pair of outline colors carries over as the one bubble color', async ($, on) => {
@@ -743,11 +892,13 @@ test('the closed bar floats as a strip on the message box, with no panel', async
   await clock.advance(10)
   const ui = await $.ui.mount(BAR)
   expect(['c1', (await strip.find({ type: 'Client' })) !== undefined]).toEqual(['c1', true])
-  expect(['c5', (await ui.find({ type: 'Button' })) === undefined]).toEqual(['c5', true])
+  // Until the strip finds the message box and says so, the bar keeps its own row.
+  expect(['c0', (await ui.find({ key: 'tab-todo' })) !== undefined]).toEqual(['c0', true])
   // The message box lies under the region's lower row, from column 20, 80 wide.
   await strip.resize({ columns: 120, rows: 5 })
   await strip.setBeneath([{ x: 20, y: 3, columns: 80, rows: 2, kind: 'interface' }])
   expect(['c8', JSON.stringify(await strip.drawn({ in: 'strip' })).includes('"left":20')]).toEqual(['c8', true])
+  expect(['c5', (await ui.find({ type: 'Button' })) === undefined]).toEqual(['c5', true])
   // "To-do", the second word, after "Today" and a gap.
   await strip.pointer({ type: 'down', x: 30, y: 1, button: 'left' } as any)
   await strip.pointer({ type: 'up', x: 30, y: 1, button: 'left' } as any)
@@ -767,6 +918,40 @@ test('the closed bar floats as a strip on the message box, with no panel', async
   expect(['c10', JSON.stringify(await strip.drawn()).includes('peek-client')]).toEqual(['c10', true])
   await ui.unmount()
   await strip.unmount()
+})
+
+test('after the first message, the bar never vanishes: it comes back when the strip finds no box or stops', async ($, on) => {
+  const { clock } = world(on)
+  on('command.register', (_, e: any) => ({ value: { command: e.name } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'engine', ref: 0 }) as any)
+  on('ui.render', { component: 'BesidePrompt' }, () => ({ type: 'engine', ref: 0 }) as any)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // A chat that has started: the app offers the spot on the message box's edge.
+  const strip = await $.ui.mount(EDGE)
+  await clock.advance(10)
+  const ui = await $.ui.mount(BAR)
+  const hasBar = async () => (await ui.find({ key: 'tab-todo' })) !== undefined
+  // The strip is laid out, but nothing it floats over is the message box.
+  await strip.resize({ columns: 120, rows: 5 })
+  await strip.setBeneath([])
+  await strip.advance(2500)
+  await clock.advance(8000)
+  expect(['no box', await hasBar()]).toEqual(['no box', true])
+  // It finds the box: the strip stands for the bar.
+  await strip.setBeneath([{ x: 20, y: 3, columns: 80, rows: 2, kind: 'interface' }])
+  expect(['placed', await hasBar()]).toEqual(['placed', false])
+  // It keeps saying so while it runs: the bar stays tucked away.
+  for (let i = 0; i < 5; i++) {
+    await strip.advance(2000)
+    await clock.advance(2000)
+  }
+  expect(['running', await hasBar()]).toEqual(['running', false])
+  // The strip's frame stops (as the app's log showed): the bar comes back on its own.
+  await strip.unmount()
+  await clock.advance(8000)
+  expect(['stopped', await hasBar()]).toEqual(['stopped', true])
+  await ui.unmount()
 })
 
 test('with no room on the message box edge, the bar keeps its own row', async ($, on) => {
@@ -901,7 +1086,7 @@ test('every outline color keeps white words readable on it', () => {
     const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
     return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
   }
-  for (const hex of ['#3ddc6a', '#d97757', '#4a90e2', '#9b6bdf', '#e86aa6', '#8a8f98']) {
+  for (const hex of [...Object.values(LINES), '#8a8f98']) {
     expect(1.05 / (light(outlineOf(hex as `#${string}`)) + 0.05) >= 4.5).toBe(true)
   }
 })
@@ -911,7 +1096,7 @@ test('in light mode, dark words read on every pale bubble', () => {
     const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
     return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
   }
-  for (const hex of ['#3ddc6a', '#d97757', '#4a90e2', '#9b6bdf', '#e86aa6', '#8a8f98']) {
+  for (const hex of [...Object.values(LINES), '#8a8f98']) {
     const pale = paleOf(hex as `#${string}`)
     expect(pale).toMatch(/^#[0-9a-f]{6}$/)
     expect((light(pale) + 0.05) / (light('#1f1f1f') + 0.05) >= 7).toBe(true)
@@ -977,7 +1162,7 @@ test('recent commands come newest first, without the pinned ones', () => {
 })
 
 test('the bubble is one solid shade, so the box the app lays under the words matches it', () => {
-  for (const hex of ['#3ddc6a', '#d97757', '#4a90e2', '#9b6bdf', '#e86aa6', '#8a8f98']) {
+  for (const hex of [...Object.values(LINES), '#8a8f98']) {
     expect(shadeOf(hex as `#${string}`)).toMatch(/^#[0-9a-f]{6}$/)
   }
 })
@@ -1130,7 +1315,7 @@ test('each to-do has Ask Claude, and Claude can add to-dos', async ($, on) => {
   await ui.unmount()
   const answer: any = await ($ as any).tool.call({ tool: 'mcp__cozy-claude__add_todos', tasks: ['quiz tomorrow', 'buy poster board'] })
   expect(JSON.parse(file.text ?? '[]').map((one: any) => one.text)).toEqual(['Essay', 'quiz', 'buy poster board'])
-  expect(JSON.stringify(answer).includes('Added 2')).toBe(true)
+  expect(answer.result).toBe('Added 2 to the To-do list.')
 })
 
 test('the calendar script answer is checked, and countdowns read naturally', () => {
@@ -1299,5 +1484,236 @@ test('without a Mac calendar, pasted calendar links fill the Today tab', async (
   await ui.press({ key: 'link-remove-0' })
   expect(JSON.parse(extra['cozy-claude-calendars.json']?.text ?? '[]')).toEqual([])
   expect(JSON.stringify(await ui.drawn()).includes('Chemistry')).toBe(false)
+  await ui.unmount()
+})
+
+// Today's three -----------------------------------------------------------
+
+// A time today on the test's clock, which starts at 10 seconds past 1970.
+const todayAt = (hour: number, minute = 0) => {
+  const at = new Date(10000)
+  at.setHours(hour, minute, 0, 0)
+  if (at.getTime() < 10000) at.setDate(at.getDate() + 1)
+  return at
+}
+// Someone's own three, as Claude would set them up.
+const SET_UP = {
+  ...FIRST_PLAN,
+  slots: [
+    { name: 'Code', emoji: '🛠️', hint: '10 min coding' },
+    { name: 'Write', emoji: '', hint: 'One paragraph' },
+    { name: 'Guitar', emoji: '🎸', hint: '10 min guitar' },
+  ],
+}
+
+test("Today's three: a broken file part is dropped, and streaks are kind", () => {
+  const plan = planFrom({ nag: 'loud', anchor: 7, slots: 'x', days: { nope: {}, '2026-12-24': { steps: { three: { text: '10 min guitar', isDone: true }, one: 'x' } } }, greeted: 'soon' })
+  expect(plan).toEqual({ ...FIRST_PLAN, days: { '2026-12-24': { steps: { three: { text: '10 min guitar', isDone: true } } } } })
+  expect(() => planFrom([])).toThrow()
+
+  // Guitar done on the 22nd, 23rd and 24th. On the 25th, not yet done: still 3, not 0.
+  let days = SET_UP
+  for (const day of ['2026-12-22', '2026-12-23', '2026-12-24']) days = withDone(withStep(days, day, 'three', '10 min guitar'), day, 'three', true)
+  expect(streakOf(days, 'three', '2026-12-25')).toBe(3)
+  expect(streakOf(withDone(withStep(days, '2026-12-25', 'three', 'scales'), '2026-12-25', 'three', true), 'three', '2026-12-25')).toBe(4)
+  // A missed day just starts a fresh count, and a short streak says nothing.
+  expect(streakOf(days, 'three', '2026-12-27')).toBe(0)
+  expect(streakOf(days, 'one', '2026-12-25')).toBe(0)
+  expect([0, 1, 2, 7].map(streakLabel)).toEqual([undefined, undefined, '2 days in a row', '7 days in a row 🔥'])
+})
+
+test("Today's three: each person's own slots, with hints that fit their box", () => {
+  expect(slotsFrom([{ name: ' Drawing ', emoji: '✏️', hint: '1 quick sketch' }, { name: '' }, { name: 'Run', hint: 'Put on your running shoes and go' }, { name: 'A' }, { name: 'B' }])).toEqual([
+    { name: 'Drawing', emoji: '✏️', hint: '1 quick sketch' },
+    { name: 'Run', emoji: '', hint: 'A tiny first step' },
+    { name: 'A', emoji: '', hint: 'A tiny first step' },
+  ])
+  expect(slotsFrom([])).toBe(undefined)
+  const { plan, problems } = withSetup(FIRST_PLAN, { slots: SET_UP.slots, anchor: 'Make the bed', wake: '7am', reward: 'games', reminders: 'nagbot', today: ['fix a bug', '', 'scales', 'extra'] }, '2026-12-25')
+  expect(problems).toEqual([])
+  expect([plan.anchor, plan.wake, plan.reward, plan.nag]).toEqual(['Make the bed', 420, 'games', 'nagbot'])
+  expect(plan.days['2026-12-25']?.steps).toEqual({ one: { text: 'fix a bug', isDone: false }, three: { text: 'scales', isDone: false } })
+  // Steps before slots, a bad time and a bad level are said back, never saved.
+  expect(withSetup(FIRST_PLAN, { today: ['x'], wake: 'soonish', reminders: 'loud' }, '2026-12-25').problems.length).toBe(3)
+})
+
+test("Today's three: wake-up times and free time between events", () => {
+  expect(['8', '8:30', '7am', '7:15 pm', '12am', '19:00', '25', '13pm', 'soon'].map(wakeFrom)).toEqual([480, 510, 420, 1155, 0, 1140, undefined, undefined, undefined])
+  const day = todayAt(0)
+  const at = (hour: number, minute = 0) => day.getTime() + (hour * 60 + minute) * 60000
+  const events = [
+    { title: 'Lunch', start: at(12), end: at(13), allDay: false, calendar: 'Home' },
+    { title: 'Quick call', start: at(13, 10), end: at(13, 30), allDay: false, calendar: 'Home' },
+    { title: 'Break', start: at(0), end: at(24), allDay: true, calendar: 'School' },
+    { title: 'Dinner', start: at(18), end: at(21, 45), allDay: false, calendar: 'Home' },
+  ]
+  // From 10:02 (rounded to 10:05): before lunch, then after the call. The 15 min before 10 PM is too short.
+  expect(freeTimes(events, at(10, 2)).map(one => [one.start, one.end])).toEqual([[at(10, 5), at(12)], [at(13, 30), at(18)]])
+  // Early in the morning it waits for the wake-up time.
+  expect(freeTimes(events, at(5), 9 * 60)[0]?.start).toBe(at(9))
+})
+
+test("Today's three: nudges come once a day each, and never before you've used it", () => {
+  const today = '2026-12-25'
+  const at = (hour: number) => new Date(2026, 11, 25, hour, 30)
+  const said = (plan: any, hour: number) => {
+    const nudge = nudgeFor(plan, at(hour))
+    return nudge === undefined ? plan : withNudged(plan, nudge)
+  }
+  expect(nudgeFor(SET_UP, at(9))).toBe(undefined)
+  expect(nudgeFor(withStep(FIRST_PLAN, today, 'one', 'x'), at(9))).toBe(undefined)
+  let plan: any = { ...withStep(SET_UP, today, 'three', '10 min guitar'), reward: 'reading' }
+  expect(nudgeFor(plan, at(9))?.text).toBe('Good morning! Start with: 10 min guitar. Then reading is yours.')
+  plan = said(plan, 9)
+  expect(nudgeFor(plan, at(9))).toBe(undefined)
+  // Gentle stays quiet all day until the evening.
+  expect([11, 14, 17].map(hour => nudgeFor(plan, at(hour)))).toEqual([undefined, undefined, undefined])
+  // Nagbot checks in at 11, 2 and 5, firmer each time, once each.
+  let nagbot = { ...plan, nag: 'nagbot' as const }
+  expect(nudgeFor(nagbot, at(10))).toBe(undefined)
+  const texts: string[] = []
+  for (const hour of [11, 14, 17]) {
+    texts.push(nudgeFor(nagbot, at(hour))?.text ?? '')
+    nagbot = said(nagbot, hour)
+    expect(nudgeFor(nagbot, at(hour))).toBe(undefined)
+  }
+  expect(texts).toEqual([
+    'Nagbot here 👋 Time for 10 min guitar. Ten minutes, then reading.',
+    'Nagbot again: 10 min guitar is still waiting. Start a timer: the first minute is the hardest.',
+    'Last call from Nagbot today: 10 min guitar. Even 5 minutes counts.',
+  ])
+  // One step done: Nagbot leaves you be.
+  expect(nudgeFor(withDone({ ...plan, nag: 'nagbot' }, today, 'three', true), at(14))).toBe(undefined)
+  // First Claude of the day at 3 PM: the hello stands in for the 2 PM check-in.
+  const late = said({ ...withStep(SET_UP, today, 'one', 'fix a bug'), nag: 'nagbot' }, 15)
+  expect([late.greeted, late.nagged, nudgeFor(late, at(15))]).toEqual([today, `${today}T14`, undefined])
+  // Evening: tomorrow not picked yet.
+  expect(nudgeFor(plan, at(20))?.kind).toBe('evening')
+  expect(nudgeFor(withStep(plan, '2026-12-26', 'one', 'fix the bar'), at(20))).toBe(undefined)
+  expect(nudgeFor(said(plan, 20), at(20))).toBe(undefined)
+  expect(nudgeFor({ ...plan, nag: 'off' }, at(20))).toBe(undefined)
+})
+
+test("Today's three: a new person sees Set up with Claude, and Claude sets it all up", async ($, on) => {
+  const { clock, extra, filled } = world(on)
+  await clock.advance(todayAt(10).getTime() - 10000)
+  const today = dayOf(todayAt(10))
+  await started($, on)
+  const ui = await $.ui.mount(BAR)
+  await ui.press({ key: 'tab-today' })
+  // Nothing of anyone else's: no slots, no anchor, just the button.
+  let drawn = JSON.stringify(await ui.drawn())
+  expect(drawn.includes('Morning:') || drawn.includes('plan-one')).toBe(false)
+  await ui.press({ key: 'plan-setup' })
+  expect(filled.at(-1)).toBe(SETUP_PROMPT)
+  // Claude reads the setup, then sets it.
+  await ($ as any).tool.call({ tool: 'mcp__cozy-claude__add_todos', tasks: ['read one chapter friday', 'call grandma'] })
+  const first: any = await ($ as any).tool.call({ tool: 'mcp__cozy-claude__set_up_today' })
+  expect(first.result.includes("isn't set up yet")).toBe(true)
+  // Claude sees today's events and free time, for planning and the morning email.
+  expect(first.result.includes("Today's events: none.") && first.result.includes('Free time left today: 10:00')).toBe(true)
+  // Claude sees the open to-dos, so it can pick steps from them.
+  expect(first.result.includes('Open to-dos:\n- read one chapter (due ') && first.result.includes('- call grandma')).toBe(true)
+  const answer: any = await ($ as any).tool.call({
+    tool: 'mcp__cozy-claude__set_up_today',
+    slots: [{ name: 'Drawing', emoji: '✏️', hint: '1 quick sketch' }, { name: 'Run', hint: 'Shoes on, out the door' }],
+    anchor: 'Glass of water',
+    reward: 'an episode',
+    reminders: 'gentle',
+    today: ['sketch a cup', 'run 1 km'],
+  })
+  // The app refuses a tool result that isn't text.
+  expect([typeof first.result, typeof answer.result]).toEqual(['string', 'string'])
+  const told = JSON.stringify(answer)
+  expect(['Drawing', 'Glass of water', 'an episode', 'sketch a cup', 'Calendar:', 'What to explain', 'Streaks'].every(one => told.includes(one))).toBe(true)
+  const saved = JSON.parse(extra['cozy-claude-today.json']?.text ?? '{}')
+  expect(saved.slots.map((one: any) => one.name)).toEqual(['Drawing', 'Run'])
+  expect(saved.days[today].steps.two.text).toBe('run 1 km')
+  // Today opens by itself, with their own three.
+  await clock.advance(10)
+  drawn = JSON.stringify(await ui.drawn())
+  expect(['✏️ Drawing: sketch a cup', 'Run: run 1 km', 'Morning: Glass of water', 'After your first step: an episode'].every(one => drawn.includes(one))).toBe(true)
+  expect(drawn.includes('plan-three')).toBe(false)
+  await ui.unmount()
+})
+
+test("Today's three: set steps, check one off, earn the reward, plan tomorrow", async ($, on) => {
+  const { clock, extra } = world(on)
+  const ten = todayAt(10)
+  await clock.advance(ten.getTime() - 10000)
+  const today = dayOf(ten)
+  // A field from some newer version is kept on every save.
+  extra['cozy-claude-today.json'] = { version: 1, text: JSON.stringify({ ...SET_UP, anchor: '10 min outside', reward: 'games', later: { x: 1 } }) }
+  const saved = () => JSON.parse(extra['cozy-claude-today.json']?.text ?? '{}')
+  await started($, on)
+  const ui = await $.ui.mount(BAR)
+  // Set up but never used: nothing pops open by itself.
+  expect(await ui.find({ key: 'plan-day' })).toBe(undefined)
+  await ui.press({ key: 'tab-today' })
+  await ui.input({ key: `plan-one-${today}-0`, text: '10 min on the bar' })
+  await ui.input({ key: `plan-three-${today}-1`, text: ' 10 min guitar ' })
+  expect(saved().days[today].steps).toEqual({ one: { text: '10 min on the bar', isDone: false }, three: { text: '10 min guitar', isDone: false } })
+  let drawn = JSON.stringify(await ui.drawn())
+  expect(drawn.includes('After your first step: games')).toBe(true)
+  expect(drawn.includes('Free time: ')).toBe(true)
+  // The morning anchor.
+  await ui.press({ key: 'plan-anchor-check' })
+  expect(saved().days[today].anchor).toBe(true)
+  expect(saved().later).toEqual({ x: 1 })
+  // The first one done: the reward.
+  await ui.press({ key: 'plan-check-one' })
+  expect(saved().days[today].steps.one.isDone).toBe(true)
+  drawn = JSON.stringify(await ui.drawn())
+  expect(drawn.includes('First thing done. Time for games')).toBe(true)
+  // Closed, the bar points at the next step.
+  await ui.press({ key: 'tab-today' })
+  expect((await ui.find({ key: 'next-event' }))?.text).toBe('First: 10 min guitar')
+  // Tomorrow's three, and Nagbot.
+  await ui.press({ key: 'tab-today' })
+  await ui.press({ key: 'plan-day' })
+  const tomorrow = dayOf(new Date(ten.getFullYear(), ten.getMonth(), ten.getDate() + 1))
+  await ui.input({ key: `plan-two-${tomorrow}-2`, text: 'write one messy paragraph' })
+  expect(saved().days[tomorrow].steps.two.text).toBe('write one messy paragraph')
+  await ui.press({ key: 'plan-settings' })
+  await ui.press({ key: 'plan-nag-nagbot' })
+  await ui.input({ key: 'plan-wake-3', text: '7:30am' })
+  expect([saved().nag, saved().wake]).toEqual(['nagbot', 450])
+  await ui.input({ key: 'plan-wake-4', text: 'whenever' })
+  expect(saved().wake).toBe(450)
+  await ui.unmount()
+})
+
+test("Today's three: the first Claude of the day opens Today once", async ($, on) => {
+  const { clock, extra } = world(on)
+  const nine = todayAt(9)
+  await clock.advance(nine.getTime() - 10000)
+  const yesterday = dayOf(new Date(nine.getFullYear(), nine.getMonth(), nine.getDate() - 1))
+  const today = dayOf(nine)
+  extra['cozy-claude-today.json'] = { version: 1, text: JSON.stringify({ ...withStep(withStep(SET_UP, yesterday, 'three', 'scales'), today, 'three', '10 min guitar'), greeted: yesterday }) }
+  const saved = () => JSON.parse(extra['cozy-claude-today.json']?.text ?? '{}')
+  await started($, on)
+  await clock.advance(10)
+  expect(saved().greeted).toBe(today)
+  const ui = await $.ui.mount(BAR)
+  expect(JSON.stringify(await ui.drawn()).includes("Today's three")).toBe(true)
+  // Closing it keeps it closed: the hello is said once.
+  await ui.press({ key: 'tab-today' })
+  await clock.advance(60000)
+  expect(await ui.find({ key: 'plan-day' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test("Today's three: in the evening, with tomorrow not picked, Today opens on tomorrow", async ($, on) => {
+  const { clock, extra } = world(on)
+  const evening = todayAt(19, 30)
+  await clock.advance(evening.getTime() - 10000)
+  const today = dayOf(evening)
+  extra['cozy-claude-today.json'] = { version: 1, text: JSON.stringify({ ...withStep(SET_UP, today, 'three', '10 min guitar'), greeted: today }) }
+  const saved = () => JSON.parse(extra['cozy-claude-today.json']?.text ?? '{}')
+  await started($, on)
+  await clock.advance(10)
+  expect(saved().reminded).toBe(today)
+  const ui = await $.ui.mount(BAR)
+  expect(JSON.stringify(await ui.drawn()).includes("Tomorrow's three")).toBe(true)
   await ui.unmount()
 })
