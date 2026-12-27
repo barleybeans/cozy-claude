@@ -845,11 +845,22 @@ test("Light and Dark set the chat's mode whatever Claude is set to, and the bar 
   await bar.press({ key: 'theme-orange' })
   expect(['orange', last().overrideColorScheme, await shown(), last().colors.label]).toEqual(['orange', undefined, 'tinted', 'Cozy Orange'])
   expect(['orange glass', last().backdrop.glass.opacity, last().backdrop.glass.tint]).toEqual(['orange glass', DEEP_GLASS, frostOf('orange', false)?.tint])
-  // Calm still wins when it is more solid.
+  // The tint you pick on the Eyes page wins over the theme's own, from none to full,
+  // and keeps the theme's color.
   await bar.press({ key: 'page-eyes' })
-  await bar.press({ key: 'eyes-calm-calm' })
-  expect(last().backdrop.glass.opacity).toBe(0.88)
+  await bar.press({ key: 'eyes-tint-full' })
+  expect([last().backdrop.glass.opacity, last().backdrop.glass.tint]).toEqual([0.88, frostOf('orange', false)?.tint])
+  await bar.press({ key: 'eyes-tint-none' })
+  expect(last().backdrop.glass.opacity).toBe(0)
+  await bar.press({ key: 'eyes-tint-normal' })
+  expect(last().backdrop.glass.opacity).toBe(DEEP_GLASS)
   await bar.press({ key: 'page-chat' })
+  // The glow around your messages can be turned off, and back on.
+  expect(last().style.UserMessage.shadow).toBeDefined()
+  await bar.press({ key: 'flip-glow' })
+  expect([last().style.UserMessage.shadow, JSON.parse(look.text ?? '{}').glow]).toEqual([undefined, false])
+  await bar.press({ key: 'flip-glow' })
+  expect(last().style.UserMessage.shadow).toBeDefined()
   // Kept in the file, so every chat and the next one follows, with the older color
   // name beside it for mods that read it, like the note box.
   expect([JSON.parse(look.text ?? '{}').theme, JSON.parse(look.text ?? '{}').bubble]).toEqual(['orange', 'orange'])
@@ -1231,6 +1242,13 @@ test('background motion moves in small steps, so the chat does not lag', () => {
   expect(stepped('<svg><style>.a{animation:fa 3s infinite}</style></svg>')).toBe('<svg><style>.a{animation:fa 3s steps(24) infinite}</style></svg>')
 })
 
+test('an older Soft or Calm carries over as Strong or Full tint', async ($, on) => {
+  const { themes, look } = world(on)
+  look.text = '{"background":"winter","weather":false,"calm":"calm"}'
+  await started($, on)
+  expect(themes.filter(t => t !== 'clear').at(-1).backdrop.glass.opacity).toBe(0.88)
+})
+
 test('the Eyes page sets text size and a calmer background', async ($, on) => {
   const { themes, look } = world(on)
   look.text = '{"background":"winter","weather":false}'
@@ -1242,9 +1260,16 @@ test('the Eyes page sets text size and a calmer background', async ($, on) => {
   await bar.press({ key: 'page-eyes' })
   await bar.press({ key: 'eyes-text-larger' })
   expect([last().style.Text.fontSize, last().style.UserMessage.fontSize]).toEqual([17, 17])
+  // Each step of tint, from none at all to full.
+  for (const [tint, opacity] of [['none', 0], ['faint', 0.2], ['light', 0.4], ['normal', 0.6], ['strong', 0.75], ['full', 0.88]] as const) {
+    await bar.press({ key: `eyes-tint-${tint}` })
+    expect([tint, last().backdrop.glass.opacity]).toEqual([tint, opacity])
+  }
+  // Still stops the motion and leaves the tint as it is.
+  await bar.press({ key: 'eyes-tint-light' })
   await bar.press({ key: 'eyes-calm-calm' })
-  expect(last().backdrop.glass.opacity).toBe(0.88)
-  expect(JSON.parse(look.text ?? '{}')).toMatchObject({ textSize: 'larger', calm: 'calm' })
+  expect(last().backdrop.glass.opacity).toBe(0.4)
+  expect(JSON.parse(look.text ?? '{}')).toMatchObject({ textSize: 'larger', calm: 'calm', tint: 'light' })
   await bar.unmount()
   // Calm: the background holds still.
   const ui = await $.ui.mount({ plugin: 'cozy-claude', component: 'Backdrop', requestId: 'w', surface: 'desktop', props: { scene: 'winter', plugin: 'cozy-claude', glass: false } } as any)

@@ -4,11 +4,13 @@ export type Note = { id: number; text: string }
 export type Sky = { fall: string; clouds: number; night: boolean; fog?: boolean; snow?: boolean }
 // The Chat page's theme: Match Claude, a light or dark mode, or a color.
 export type Theme = 'auto' | 'light' | 'dark' | 'orange' | 'red' | 'pink' | 'purple' | 'blue' | 'green'
+// Eyes: how solid the tinted glass behind the chat is (hooks/register.tsx TINTS).
+export type Tint = 'none' | 'faint' | 'light' | 'normal' | 'strong' | 'full'
 export type Look = {
   background: string; blur: boolean; buddy: boolean; retro: boolean; todo: boolean; weather: boolean; place: string; sky: Sky | null
   today: boolean; prompts: boolean; notes: boolean; commands: boolean; hidden: boolean; sound: boolean; volume: 'quiet' | 'medium' | 'loud'; done: boolean
-  theme: Theme; answerBar: boolean; readAnswer: boolean; zoom: 'fill' | 'out' | 'far'
-  calm: 'vivid' | 'soft' | 'calm'; textSize: 'normal' | 'larger' | 'largest'
+  theme: Theme; glow: boolean; answerBar: boolean; readAnswer: boolean; zoom: 'fill' | 'out' | 'far'
+  calm: 'vivid' | 'soft' | 'calm'; tint: Tint; textSize: 'normal' | 'larger' | 'largest'
 }
 export type Slot = 'one' | 'two' | 'three'
 // What the person calls each of their three, with a short hint for its box.

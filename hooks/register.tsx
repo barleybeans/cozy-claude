@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeColors, ThemeSetArgs, ThemeStyle } from 'claude-code'
 
-import type { Look, Mod, Note, Plan, Sky, Slot, Tab, Theme, Todo } from '../types'
+import type { Look, Mod, Note, Plan, Sky, Slot, Tab, Theme, Tint, Todo } from '../types'
 import { buddy, BUDDY_SIZE, peek, PEEK_SIZE } from './buddy.ts'
 import { dayOf, dueLabel, dueOf } from './dates.ts'
 import { anyDone, dayPlanOf, FIRST_PLAN, firstStep, freeTimes, isSetUp, NAGS, nudgeFor, planFrom, slotsOf, streakLabel, summaryOf, withSetup, streakOf, tomorrowOf, trimmed, wakeFrom, wakeLabel, withAnchor, withDone, withNudged, withStep } from './plan.ts'
@@ -811,12 +811,19 @@ const BACKGROUNDS = Object.keys(SCENES)
 const FIRST_LOOK: Look = {
   background: 'winter', blur: false, weather: true, place: '', sky: null, buddy: true, retro: false, todo: true,
   today: true, prompts: true, notes: true, commands: true, hidden: false, sound: true, volume: 'quiet', done: true,
-  theme: 'auto', answerBar: true, readAnswer: true, zoom: 'fill',
-  calm: 'vivid', textSize: 'normal',
+  theme: 'auto', answerBar: true, readAnswer: true, zoom: 'fill', glow: true,
+  calm: 'vivid', tint: 'normal', textSize: 'normal',
 }
-// Eyes: how solid the chat's panels are over the background (the app's own
-// is 0.6), and the chat's text size and line spacing (the app's own for normal).
+// Eyes: whether the background holds still (calm), and the chat's text size and
+// line spacing (the app's own for normal). Before 1.2.2, Soft and Calm also made
+// the glass more solid: they carry over as Strong and Full tint.
 const CALMS = { vivid: 0.6, soft: 0.75, calm: 0.88 } as const
+// Eyes: how solid the tinted glass between the background and the chat is, from
+// none at all (the picture shows through as it is) to full, the most solid there was.
+// Normal is each look's own: the app's 0.6, a color theme's frost, retro's 0.85.
+export const TINTS = { none: 0, faint: 0.2, light: 0.4, normal: undefined, strong: 0.75, full: 0.88 } as const
+export const TINT_NAMES: [Tint, string][] = [['none', 'None'], ['faint', 'Faint'], ['light', 'Light'], ['normal', 'Normal'], ['strong', 'Strong'], ['full', 'Full']]
+export const glassOpacity = (tint: Tint, own: number) => TINTS[tint] ?? own
 // The glass of a color theme in dark mode, a little more solid than vivid.
 export const DEEP_GLASS = 0.74
 const TEXT_SIZES = { normal: undefined, larger: { fontSize: 17, lineHeight: 27 }, largest: { fontSize: 19, lineHeight: 31 } } as const
@@ -824,8 +831,8 @@ const RETRO_SIZES = { normal: { fontSize: 14, lineHeight: 22 }, larger: { fontSi
 
 // How far your own picture is zoomed out: the share of the window it fills.
 const ZOOMS = { fill: 1, out: 0.8, far: 0.62 } as const
-type Flag = 'blur' | 'buddy' | 'retro' | 'today' | 'todo' | 'weather' | 'prompts' | 'notes' | 'commands' | 'hidden' | 'sound' | 'done' | 'answerBar' | 'readAnswer'
-const FLAGS: Flag[] = ['blur', 'buddy', 'retro', 'today', 'todo', 'weather', 'prompts', 'notes', 'commands', 'hidden', 'sound', 'done', 'answerBar', 'readAnswer']
+type Flag = 'blur' | 'buddy' | 'retro' | 'today' | 'todo' | 'weather' | 'prompts' | 'notes' | 'commands' | 'hidden' | 'sound' | 'done' | 'answerBar' | 'readAnswer' | 'glow'
+const FLAGS: Flag[] = ['blur', 'buddy', 'retro', 'today', 'todo', 'weather', 'prompts', 'notes', 'commands', 'hidden', 'sound', 'done', 'answerBar', 'readAnswer', 'glow']
 // Themes, on the Chat page: one pick that colors as much of Claude as a mod can reach.
 // Match Claude keeps the app's own colors and its light or dark setting. Light and
 // Dark set that mode for the chat. A color theme tints the chat in Claude's own light
@@ -1033,7 +1040,8 @@ const themeOf = (now: Look, under: Under = 'tint', claudeLight = false): ThemeSe
   const line = LINES[now.theme]
   void under
   const light = isLightLook(now, claudeLight)
-  const bubble = speech(line, light, true)
+  // The glow around your messages can be turned off on the Chat page.
+  const bubble = speech(line, light, now.glow)
   // Retro brings its own green screen; a color theme tints everything else.
   const colors = now.retro ? GREEN : paletteOf(now.theme)?.theme
   // A color theme's glass takes its color, in light and dark mode: retro keeps its own.
@@ -1063,7 +1071,7 @@ const themeOf = (now: Look, under: Under = 'tint', claudeLight = false): ThemeSe
   const wanted: ThemeSetArgs = {
     ...(background === 'none'
       ? {}
-      : { backdrop: { scene: background, glass: { blur: now.blur ? 10 : 0, opacity: Math.max(now.retro ? 0.85 : (frost?.opacity ?? 0.6), CALMS[now.calm]), ...(frost === undefined ? {} : { tint: frost.tint }) } } }),
+      : { backdrop: { scene: background, glass: { blur: now.blur ? 10 : 0, opacity: glassOpacity(now.tint, now.retro ? 0.85 : (frost?.opacity ?? 0.6)), ...(frost === undefined ? {} : { tint: frost.tint }) } } }),
     ...(scheme === undefined ? {} : { overrideColorScheme: scheme }),
     ...(colors === undefined ? {} : { colors }),
     ...(Object.keys(style).length > 0 ? { style } : {}),
@@ -1083,7 +1091,7 @@ let bubbleStatus = ''
 async function draw($: EngineInterface, now: Look) {
   const light = await read($, lightMode)
   const wanted = themeOf(now, 'tint', light)
-  const mark = JSON.stringify([light, now.background, now.background === 'mine' ? (picture?.made ?? 0) : 0, now.retro, now.blur, now.weather && now.sky, now.sound, now.volume, now.theme, now.calm, now.textSize])
+  const mark = JSON.stringify([light, now.background, now.background === 'mine' ? (picture?.made ?? 0) : 0, now.retro, now.blur, now.weather && now.sky, now.sound, now.volume, now.theme, now.calm, now.tint, now.glow, now.textSize])
 
   if (mark === drawn) {
     return
@@ -1153,6 +1161,9 @@ async function loadLook($: EngineInterface, file: string): Promise<Look> {
     theme: isTheme(held?.theme) ? held.theme : isTheme(older) ? older : FIRST_LOOK.theme,
     zoom: Object.keys(ZOOMS).includes(held?.zoom) ? (held.zoom as Look['zoom']) : FIRST_LOOK.zoom,
     calm: Object.keys(CALMS).includes(held?.calm) ? (held.calm as Look['calm']) : FIRST_LOOK.calm,
+    tint: Object.keys(TINTS).includes(held?.tint)
+      ? (held.tint as Tint)
+      : held?.calm === 'calm' ? 'full' : held?.calm === 'soft' ? 'strong' : FIRST_LOOK.tint,
     textSize: Object.keys(TEXT_SIZES).includes(held?.textSize) ? (held.textSize as Look['textSize']) : FIRST_LOOK.textSize,
     background:
       held?.background === 'none' || held?.background === 'mine' || BACKGROUNDS.includes(held?.background)
@@ -2440,6 +2451,7 @@ export const register: Register = on => {
       { id: 'done', name: 'Done sound', about: 'A little beep when Claude finishes a reply', isOn: now.done, flip: flip('done') },
       { id: 'answerBar', name: 'Answer bar', about: 'Marks where the final answer starts in each reply', isOn: now.answerBar, flip: flip('answerBar') },
       { id: 'readAnswer', name: 'Read answer button', about: 'A speaker on the Answer bar that reads from there down', isOn: now.readAnswer, flip: flip('readAnswer') },
+      { id: 'glow', name: 'Message glow', about: "A soft glow of your theme's color around your messages", isOn: now.glow, flip: flip('glow') },
     ]
     const heading = (words: string) => (
       <Text dimColor size="footnote">
@@ -3169,16 +3181,23 @@ export const register: Register = on => {
             )}
             {shownPage === 'eyes' && (
               <Box flexDirection="column" gap={1}>
-                {heading('Background behind the chat: calmer is easier to read on. Calm also stops its motion.')}
+                {heading('Tint behind the chat: more is easier to read on, None shows your background as it is.')}
+                <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+                  {TINT_NAMES.map(([tint, label]) => (
+                    <Button key={`eyes-tint-${tint}`} variant={now.tint === tint ? 'primary' : 'secondary'} onPress={() => changeLook($, held => ({ ...held, tint }))}>
+                      {label}
+                    </Button>
+                  ))}
+                </Box>
+                {heading('Background motion')}
                 <Box flexDirection="row" gap={1} alignItems="center">
                   {(
                     [
-                      ['vivid', 'Vivid'],
-                      ['soft', 'Soft'],
-                      ['calm', 'Calm'],
+                      ['vivid', 'Moving'],
+                      ['calm', 'Still'],
                     ] as const
                   ).map(([calm, label]) => (
-                    <Button key={`eyes-calm-${calm}`} variant={now.calm === calm ? 'primary' : 'secondary'} onPress={() => changeLook($, held => ({ ...held, calm }))}>
+                    <Button key={`eyes-calm-${calm}`} variant={(now.calm === 'calm') === (calm === 'calm') ? 'primary' : 'secondary'} onPress={() => changeLook($, held => ({ ...held, calm }))}>
                       {label}
                     </Button>
                   ))}

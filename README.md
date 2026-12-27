@@ -76,11 +76,11 @@ You need the Claude desktop app (or Claude Code) signed in to your own Claude ac
 - Click it to tuck the bar away. It then peeks over the corner of your message box, and you click it again to bring the bar back
 
 **Easy on your eyes**
-- **Calmer background:** Soft or Calm dims the picture behind the chat so words are easier to read. Calm also stops its motion
+- **Tint behind the chat:** from None (your background shows as it is) through Faint, Light, Normal and Strong to Full, the most solid, so words are easier to read. **Still** stops the background's motion
 - **Bigger text:** Larger or Largest text in the chat
 
 **Chat extras**
-- **Themes:** Match Claude, Light, Dark, or a color: Orange, Red, Pink, Purple, Blue or Green. A color theme tints Claude's whole chat in that color (the page, panels, menus, buttons and links, the glass over your background, which the sidebar and top bar show too), outlines your message bubbles with a soft glow, and colors the bar. Light or dark still follows Claude's setting
+- **Themes:** Match Claude, Light, Dark, or a color: Orange, Red, Pink, Purple, Blue or Green. A color theme tints Claude's whole chat in that color (the page, panels, menus, buttons and links, the glass over your background, which the sidebar and top bar show too), outlines your message bubbles with a soft glow (turn it off with **Message glow** on the Chat page), and colors the bar. Light or dark still follows Claude's setting
 - Your messages in a speech bubble with a thin outline
 - An **Answer** line that marks where Claude's final answer starts, with a button that reads just that part aloud
 - **Retro mode:** green computer text that types itself out
@@ -90,8 +90,8 @@ You need the Claude desktop app (or Claude Code) signed in to your own Claude ac
 **Open the menu:** click **Mods** in the bar above your message box. It has five pages:
 - **Look:** pick a background, turn weather matching on or off, or type your city
 - **Sound:** turn sounds on or off and pick Quiet, Medium or Loud
-- **Chat:** pick a theme, and turn the Answer line on or off
-- **Eyes:** a calmer background behind the chat, and text size
+- **Chat:** pick a theme, and turn the message glow and the Answer line on or off
+- **Eyes:** how much tint is behind the chat, whether the background moves, and text size
 - **Tabs & extras:** show or hide tabs, the critter and retro mode
 
 **Hear the background sounds:** sounds don't start by themselves; Claude needs you to allow them once.
