@@ -6,7 +6,7 @@ import type { Beneath, ClientModule } from 'claude-code'
 
 import { BUDDY_GRID, buddyFrame, CELL_PX, CRITTER_PIXEL, inCells } from './pixels.ts'
 
-type Props = { tabs: { id: string; label: string }[]; edge: string; face: boolean; isWorking: boolean; next?: { text: string; isSoon: boolean } }
+type Props = { tabs: { id: string; label: string }[]; look?: { fill: string; ink: string; dim: string }; edge: string; face: boolean; isWorking: boolean; next?: { text: string; isSoon: boolean } }
 
 const GAP = 3
 // The strip's height in rows, outline included, and the gap above the box.
@@ -14,7 +14,7 @@ export const STRIP_ROWS = 2.1
 const LIFT = 0.15
 // A solid fill like the message box's (the app's dark one), so chat words
 // scrolling up behind the strip never show through it.
-const FILL = '#1f1f1f'
+// Always dark, with light words of its own, as the bar in register.tsx.
 const PIXEL = CRITTER_PIXEL
 const FACE_ROWS = (BUDDY_GRID.tall * PIXEL) / CELL_PX.tall
 export const FACE_COLUMNS = Math.ceil((BUDDY_GRID.wide * PIXEL) / CELL_PX.wide)
@@ -36,9 +36,16 @@ export const spans = (tabs: Props['tabs'], from: number) => {
   })
 }
 
+// What the strip last told the mod, and when by its own clock: it says whether it
+// is on screen at once on a change, and again every 2 seconds, so the mod can bring
+// its own bar back when the strip found no box or stopped running.
+let told: { isPlaced: boolean; at: number } | undefined
+export const TELL_EVERY_MS = 2000
+
 const Strip: ClientModule<Props, number> = (props, surface) => {
   const { Box, Text } = surface.elements
   const { tabs, edge, face, isWorking, next } = props
+  const { fill: FILL, ink: INK, dim: DIM } = props.look ?? { fill: '#1f1f1f', ink: '#ececec', dim: '#9a9a9a' }
   const box = boxOf(surface.beneath)
   // The strip stands on the box's top edge, all of it above.
   const top = box === undefined ? 0 : Math.max(0, box.y - STRIP_ROWS - LIFT)
@@ -59,6 +66,14 @@ const Strip: ClientModule<Props, number> = (props, surface) => {
       surface.post({ hide: true })
     }
   })
+
+  const isPlaced = box !== undefined
+  const clock = surface.state ?? 0
+
+  if (told === undefined || told.isPlaced !== isPlaced || clock < told.at || clock - told.at >= TELL_EVERY_MS) {
+    told = { isPlaced, at: clock }
+    surface.post({ placed: isPlaced })
+  }
 
   if (box === undefined) {
     return <Box width={surface.columns} height={surface.rows} />
@@ -82,13 +97,13 @@ const Strip: ClientModule<Props, number> = (props, surface) => {
       >
         {tabs.map((one, i) => (
           <Box key={one.id} marginLeft={i === 0 ? 0 : GAP}>
-            <Text dimColor>{one.label}</Text>
+            <Text color={DIM}>{one.label}</Text>
           </Box>
         ))}
         <Box flexGrow={1} />
         {next !== undefined && (
           <Box marginRight={2}>
-            <Text dimColor={!next.isSoon} bold={next.isSoon}>
+            <Text color={next.isSoon ? INK : DIM} bold={next.isSoon}>
               {next.text}
             </Text>
           </Box>
@@ -100,7 +115,7 @@ const Strip: ClientModule<Props, number> = (props, surface) => {
             ))}
           </Box>
         ) : (
-          <Text dimColor>–</Text>
+          <Text color={DIM}>–</Text>
         )}
       </Box>
     </Box>
